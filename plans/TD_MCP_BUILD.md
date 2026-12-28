@@ -186,19 +186,23 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
     alternative kept in reserve, if server-push proves necessary" — nothing in Phases 0-5 has
     shown that need, so there is nothing to build against yet. Revisit if a real use case
     (for example, telling Claude about an error or a user edit without it polling) appears.
-  - **Note 2026-12-28:** built at the operator's request as `td_get_events`
+  - Note 2026-12-28: built at the operator's request as `td_get_events`
     (`decisions/0005-events-over-websocket.md`), on the uncommitted working tree over `a1fe4d9`
     (bridge API 0.7.0). ruff and pyright clean, 533 unit tests pass, and all 116 integration tests
     passed in one live run on 2025.33230. Not checked against edits made by hand. Evidence in
     `research/PHASE5_EXEC_EVENTS_RESULTS.md`.
+  - **Note 2026-12-28:** checked by hand on a normal build from `b9cf70c`: dragging a node and
+    switching a toggle both arrived as events. Other kinds of hand edit are still unchecked.
 - [x] Gated `td_exec_python` (if approved)
   - Note 2026-12-28: the verified code is committed as `c51b302`.
   - Still deferred per Q4: omitted by default. Revisit once the Phase 5 recipe work above has
     had a chance to surface a real gap; none has been found so far.
-  - **Note 2026-12-28:** approved by the operator and built, off by default
+  - Note 2026-12-28: approved by the operator and built, off by default
     (`decisions/0004-gated-exec-python.md`), on the same uncommitted tree and live run as the item
     above. The toggle was set through a test-only route, not clicked. Evidence in
     `research/PHASE5_EXEC_EVENTS_RESULTS.md`.
+  - **Note 2026-12-28:** checked by hand on a normal build from `b9cf70c`: the operator switched the
+    toggle on and `1 + 1` ran.
 - [ ] Packaging: `uvx td-mcp`, install guide in `guides/`, versioned releases, Claude Code config snippet
   - Not built this session, to keep this phase's scope to the recipe library above. `td-mcp`
     publishing to PyPI needs an account/credentials decision this session cannot make; the

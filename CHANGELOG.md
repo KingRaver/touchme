@@ -17,7 +17,7 @@ Newest first. Progress and evidence for planned work live in [plans/TD_MCP_BUILD
 - `td_exec_python` can do anything your user can while its toggle is on. The toggle guards against mistakes, not a hostile caller (`decisions/0004`).
 
 ### Known gaps
-- Events have not been checked against edits made by hand in the editor.
+- Of edits made by hand, only dragging a node (`Move Node`) and switching a toggle (`Parameter Change`) have been checked.
 - The time limit cannot interrupt a single long call such as a sleep or a heavy cook.
 - The Phase 1 report of the bridge not answering with TouchDesigner in the background was closed without a fix. Its cause is not confirmed.
 

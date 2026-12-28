@@ -471,7 +471,7 @@ def td_get_events(wait_s: float = 0) -> schemas.EventBatch:
     while the user tries a change by hand.
     The first call subscribes and returns nothing earlier (`newly_subscribed` is true; the same
     after a dropped connection, so anything in between was missed). An edit event carries only
-    TouchDesigner's undo label, such as "Move Nodes", not which operator; use the read tools to
+    TouchDesigner's undo label, such as "Move Node", not which operator; use the read tools to
     see the result. Changes this server made, and /ui and /sys, are left out. The bridge checks
     about once a second.
     """

@@ -2,7 +2,7 @@
 
 Type: research
 Status: complete-with-open-items (see "Not tested")
-Last verified: 2026-12-28 at `c51b302`
+Last verified: 2026-12-28 at `b9cf70c`
 
 `td_exec_python` and `td_get_events` against TouchDesigner **2025.33230** (macOS, arm64, non-commercial license), on the uncommitted working tree over `a1fe4d9` (bridge API 0.7.0). All live runs used a `--test-fixtures` bridge on port 9992 in a second TouchDesigner instance, so the operator's own session was not touched. The verified code is committed as `c51b302`.
 
@@ -25,10 +25,14 @@ Last verified: 2026-12-28 at `c51b302`
 | Client that never authenticates | Received nothing while another received an event. |
 | Idle subscription | Still connected after 65 s, and the next edit arrived. |
 | Cost of one check | 0.2 ms with 1,000 Null TOPs and no errors (first run 0.6 ms). |
+| One node dragged by hand | One `edit` event labelled `Move Node`. |
+| **Allow td_exec_python** switched on and off by hand | Two `edit` events labelled `Parameter Change`, 5 s apart. |
+| **Allow td_exec_python** switched on by hand, then `1 + 1` | Ran and returned `2`. |
+
+The last three rows were run on 2026-12-28 on a normal build from `b9cf70c`, port 9991, with the operator making the edits.
 
 ## Not tested
 
-- An edit made by hand in the editor. A test-only route adds a script undo block in its place, so the labels real edits produce are not known.
-- Clicking the toggle in the UI, or how the Security page looks. The tests set it through a test-only route.
+- Other edits made by hand (wiring, creating, deleting).
 - The cost of a check on a project with many errors, or on a large real project.
 - Windows, other builds, and two servers subscribed at once (unit tests only).
