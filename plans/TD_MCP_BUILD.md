@@ -2,7 +2,7 @@
 
 Type: plan
 Status: open
-Last verified: 2026-11-26 at `c1ee443`
+Last verified: 2026-12-28 at `54c7260`
 
 This plan owns all progress for building the server. Other documents link here and do not restate status.
 
@@ -145,10 +145,52 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
 
 ### Phase 5: Recipes and polish
 
-- [ ] Recipe library, `td_instantiate_palette`, `td_apply_recipe`
+- [x] Recipe library, `td_instantiate_palette`, `td_apply_recipe`
+  - Implemented 2026-11-26 on the uncommitted working tree over `54c7260` (bridge API 0.6.0):
+    `td_instantiate_palette` loads a named component from TouchDesigner's own Palette folders
+    (`app.paletteFolder`, `app.userPaletteFolder`) via `COMP.loadTox()`, with no caller-given
+    path. `td_apply_recipe` builds one of five known-good networks from scratch, one per design
+    domain in the order Q3 prioritized them: `feedback_loop` and `glsl_invert_pass`
+    (generative), `audio_reactive_chain` (audio), `projector_output_window` (projection
+    mapping), `installation_trigger_response` (installations). Each operator type, parameter
+    name and the Feedback TOP's Target TOP mechanism, the GLSL pixel-shader idiom, and the
+    `op(path)[0]` CHOP-in-a-parameter idiom are grounded on the live build (`describe-type`-style
+    probes against the already-loaded bridge, which answered live throughout this session) and
+    docs.derivative.ca, per `CLAUDE.md`. Full behavior is specified in `specs/TOOL_CATALOG.md`;
+    the security note on `td_instantiate_palette` taking no path is in `specs/ARCHITECTURE.md`.
+    ruff and pyright clean, 475 unit tests pass (31 new, against fakes extended to model every
+    TOP/CHOP/COMP/DAT family and `COMP.loadTox()`, which earlier phases' fakes never needed).
+    `tests/integration/test_recipes.py` is written in the same style as Phase 2-4's integration
+    suites but not yet run: this session's TouchDesigner has the Phase 4 bridge (API 0.5.0)
+    loaded, and loading the rebuilt one (`bridge/build/td_mcp_bridge.tox`, already built from
+    the current source) needs the operator's hand in TouchDesigner's UI, which this session
+    cannot drive. No gap requiring `td_exec_python` (Q4) was found while building this.
+  - Left unchecked: live verification (answered in part by the note below).
+  - Note 2026-11-26: run live on 2025.33230. `glsl_invert_pass` behaved as described, but
+    `feedback_loop`, `audio_reactive_chain` and `installation_trigger_response` built cleanly
+    and did not do what they said; all three are redesigned. The new designs were measured by
+    building them with the ordinary construction tools. Still unchecked: the fixed code needs a
+    rebuilt bridge loaded and `tests/integration/test_recipes.py` run. Evidence in
+    `research/PHASE5_LIVE_RESULTS.md`.
+  - **Note 2026-12-28:** the fixed code ran live on 2025.33230 through the `--test-fixtures`
+    bridge built from it on 2026-11-26 (API 0.6.0), still an uncommitted working tree over
+    `54c7260`. All 12 tests in `tests/integration/test_recipes.py` pass, including the three
+    redesigned recipes measured from rendered images and sampled parameters. The whole
+    integration suite passes against API 0.6.0 (92 tests). ruff and pyright clean, 475 unit
+    tests pass. Evidence in `research/PHASE5_LIVE_RESULTS.md`, with what was still not tested.
 - [ ] Optional event streaming over WebSocket
+  - Not built this session. `decisions/0002-stdio-server-http-bridge.md` keeps this as "an
+    alternative kept in reserve, if server-push proves necessary" — nothing in Phases 0-5 has
+    shown that need, so there is nothing to build against yet. Revisit if a real use case
+    (for example, telling Claude about an error or a user edit without it polling) appears.
 - [ ] Gated `td_exec_python` (if approved)
+  - Still deferred per Q4: omitted by default. Revisit once the Phase 5 recipe work above has
+    had a chance to surface a real gap; none has been found so far.
 - [ ] Packaging: `uvx td-mcp`, install guide in `guides/`, versioned releases, Claude Code config snippet
+  - Not built this session, to keep this phase's scope to the recipe library above. `td-mcp`
+    publishing to PyPI needs an account/credentials decision this session cannot make; the
+    `pyproject.toml` entry point (`td-mcp = "td_mcp.server:main"`) and `guides/INSTALL.md`'s
+    pinned-install guidance already in place from Phase 1 are what packaging will build on.
 
 ### Phase 6: Evaluation
 
@@ -159,9 +201,9 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
 
 - **Q1.** Threading model of Web Server DAT callbacks. **Answered 2026-11-25:** `MainThread` on 2025.33230 (macOS). See `research/PHASE0_SPIKE_RESULTS.md`. Untested: behavior under concurrent or long-running requests.
 - **Q2.** TouchDesigner license tier. **Answered 2026-11-25:** non-commercial (operator), confirmed by a 1280x1280 resolution cap measured on the instance.
-- **Q3.** Which design domains to prioritize for recipes (generative visuals, audio-reactive, projection mapping, installations).
-- **Q4.** Should `td_exec_python` ship at all, or be omitted for safety?
-- **Q5.** Approve or amend the tool list and phase order.
+- **Q3.** Which design domains to prioritize for recipes (generative visuals, audio-reactive, projection mapping, installations). **Answered 2026-11-26:** all four are required, built in this order (operator): generative visuals, audio-reactive, projection mapping, installations.
+- **Q4.** Should `td_exec_python` ship at all, or be omitted for safety? **Deferred 2026-11-26:** omitted by default (operator). While building the recipes, record here anything the typed tools cannot do. Add the tool, gated, only if real gaps appear across the four recipe domains; otherwise drop it.
+- **Q5.** Approve or amend the tool list and phase order. **Answered 2026-11-26:** approved as written (operator). Revisit the options if the build turns up something unknown.
 
 ## Risks
 

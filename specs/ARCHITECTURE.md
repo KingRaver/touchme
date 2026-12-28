@@ -68,6 +68,8 @@ Long operations must not freeze TouchDesigner. The bridge enforces a per-request
 - The callbacks module is re-executed on every request, so bridge state that must outlive a
   request belongs in COMP storage (`research/PHASE2_UNDO_RESULTS.md`).
 - Path-taking tools (save, load, export) are restricted to a configurable allow-listed root.
+  `td_instantiate_palette` takes no path at all: it looks a name up in `app.paletteFolder` and
+  `app.userPaletteFolder`, which the bridge reads from the live app, not from the caller.
 
 ## Repository layout
 
