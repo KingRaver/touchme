@@ -347,3 +347,24 @@ class TimelineDetail(TimelineState):
 class TimelineChanged(ChangeResult):
     previous: TimelineDetail
     timeline: TimelineDetail
+
+
+class InstantiatedPalette(ChangeResult):
+    path: str
+    type: str
+    family: str
+    name: str
+    requested_name: str
+    category: str | None  # the component's subfolder under the palette root, "/"-separated
+    source: str  # "builtin" | "user"
+    renamed: bool  # True when a rename was requested but TouchDesigner kept a different name
+    x: int
+    y: int
+    also_created: list[str]  # operators TouchDesigner docked alongside, such as a helper DAT
+
+
+class AppliedRecipe(ChangeResult):
+    recipe: str
+    nodes: dict[str, str]  # role (for example "source", "composite") -> operator path
+    primary_output: str  # the node most worth capturing or reading next
+    also_created: list[str]  # operators TouchDesigner added alongside the recipe's own nodes

@@ -5,3 +5,5 @@ __pycache__/
 # Built bridge output embeds a per-build token. Never commit it.
 bridge/build/
 bridge/.build-*/
+# macOS Finder metadata.
+.DS_Store

@@ -114,6 +114,41 @@ TouchDesigner behavior behind them is in `research/PHASE2_UNDO_RESULTS.md`.
 
 Undoing a bind restores the mode and value, but TouchDesigner keeps the unused bind text.
 
+`td_instantiate_palette`:
+
+- Loads a component by `name` (its file name without `.tox`) from TouchDesigner's own Palette
+  folders (`app.paletteFolder`, the build's own; `app.userPaletteFolder`, the operator's) via
+  `COMP.loadTox()`. The caller never supplies a filesystem path, so there is no path-traversal
+  surface; this tool is outside the "path-taking tools are allow-list restricted" rule in
+  `specs/ARCHITECTURE.md` for that reason, not an exception to it.
+- An unknown name is refused with the closest valid ones (same `_suggest` helper as
+  `td_create_operator`'s unknown-type case). A name shared by more than one component is
+  refused with the `category` choices (the component's subfolder, `/`-separated, for example
+  `"Mapping"` or `"UI/Basic Widgets"`); pass `category` to pick one.
+- `rename` is best-effort: if TouchDesigner does not accept it, `renamed` says so and the
+  component keeps the name it loaded with. Always use the returned `path`.
+- `td_search_docs` finds a palette component's name and purpose: its help page on
+  docs.derivative.ca is indexed like any other article.
+
+`td_apply_recipe` builds one of a fixed set of known-good small networks from scratch, inside
+one undo step, the same way a caller using `td_create_operator`, `td_connect` and
+`td_set_parameters` one call at a time would. `nodes` in the reply maps each node's role to its
+path; `primary_output` is the node most worth capturing (`td_capture_top`) or reading next.
+`also_created` lists anything TouchDesigner docked alongside that isn't already in `nodes`.
+How each was checked live is in `research/PHASE5_LIVE_RESULTS.md`.
+Recipes, in the order `plans/TD_MCP_BUILD.md` Q3 prioritized the four design domains:
+
+| Recipe | Domain | Network |
+|---|---|---|
+| `feedback_loop` | Generative | An orbiting Circle TOP composited over a faded copy of the previous frame, leaving a trail: Feedback TOP -> Level TOP (the fade) -> Composite TOP, which is the Feedback TOP's Target TOP. |
+| `glsl_invert_pass` | Generative | Noise TOP through a GLSL TOP running a minimal pixel shader (the exact sampling/output idiom from docs.derivative.ca's "Write a GLSL TOP") that inverts its input. Reuses the DAT a fresh GLSL TOP docks for its pixel shader rather than adding an unused second one. |
+| `audio_reactive_chain` | Audio | Audio File In CHOP -> Analyze CHOP (RMS power) -> Math CHOP (gain), driving a Noise TOP's Amplitude by expression (`op(path)[0]`). No hardware: a new Audio File In CHOP plays a sample file shipped with TouchDesigner. `options`: `{"audio_file": "<path>"}` to use another file. |
+| `projector_output_window` | Projection mapping | A Window COMP pinned to one display, borders off, showing a source TOP via its Window Operator parameter — a Window COMP takes no wired input at all. `options`: `{"display": <int>}`, default 0. |
+| `installation_trigger_response` | Installations | A square-wave LFO CHOP (0.5 Hz) stands in for a sensor/presence signal. A Trigger CHOP turns each rise into an envelope that drives a Level TOP's Opacity over a source TOP. |
+
+An unknown `recipe` is refused with the full list (there are only five); an option not listed
+for that recipe is refused as an unknown field.
+
 ## Project and timeline
 
 | Tool | Purpose |

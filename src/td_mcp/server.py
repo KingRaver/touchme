@@ -371,6 +371,73 @@ def td_layout(path: str) -> schemas.LayoutResult:
     return cast(schemas.LayoutResult, BridgeClient().layout(path))
 
 
+@mcp.tool(annotations=_ADDITIVE)
+def td_instantiate_palette(
+    parent: str,
+    name: str,
+    category: str | None = None,
+    rename: str | None = None,
+    x: int | None = None,
+    y: int | None = None,
+) -> schemas.InstantiatedPalette:
+    """Load a named component from TouchDesigner's own Palette (the built-in library plus any
+    user palette) into a COMP, as a single undo step.
+
+    parent: absolute path of the COMP to load into, for example "/project1".
+    name: the component's file name without ".tox", for example "kantanMapper". Palette
+    components are documented pages on docs.derivative.ca; td_search_docs finds them by name or
+    topic. An unknown name is refused with the closest valid ones.
+    category: optional subfolder to pick when more than one palette component shares a name, for
+    example "Mapping" or "UI/Basic Widgets" (the refusal lists the choices).
+    rename: optional; letters, digits and underscores. If taken, or if TouchDesigner refuses the
+    rename, `renamed` reports it and the loaded name is kept: always use the returned `path`.
+    x, y: optional node position (give both). By default it goes right of the existing nodes.
+    No path is ever read from outside TouchDesigner's own Palette folders.
+    """
+    result = BridgeClient().instantiate_palette(parent, name, category, rename, x, y)
+    return cast(schemas.InstantiatedPalette, result)
+
+
+@mcp.tool(annotations=_ADDITIVE)
+def td_apply_recipe(
+    parent: str,
+    recipe: Literal[
+        "feedback_loop",
+        "glsl_invert_pass",
+        "audio_reactive_chain",
+        "projector_output_window",
+        "installation_trigger_response",
+    ],
+    options: dict[str, object] | None = None,
+    x: int | None = None,
+    y: int | None = None,
+) -> schemas.AppliedRecipe:
+    """Build one of a fixed set of known-good small networks inside a COMP, as a single undo step.
+
+    parent: absolute path of the COMP to build in, for example "/project1".
+    recipe:
+      "feedback_loop" (generative) - an orbiting circle composited over a faded copy of the
+        previous frame, leaving a trail. The Composite TOP is the Feedback TOP's Target TOP.
+      "glsl_invert_pass" (generative) - Noise TOP through a GLSL TOP running a minimal pixel
+        shader that inverts its input.
+      "audio_reactive_chain" (audio) - an Audio File In CHOP's loudness (RMS, scaled) drives
+        a Noise TOP's Amplitude. It plays a sample file shipped with TouchDesigner unless
+        options is {"audio_file": "<path>"}.
+      "projector_output_window" (projection mapping) - a Window COMP pinned to one display,
+        borders off, showing a source TOP. options: {"display": <int>}, default 0.
+      "installation_trigger_response" (installations) - a square-wave LFO CHOP standing in
+        for a sensor fires a Trigger CHOP envelope that drives a Level TOP's Opacity over a
+        source TOP, once every two seconds.
+    options: recipe-specific, see above; an unlisted key is refused.
+    x, y: optional origin for the recipe's nodes (give both). By default it goes right of the
+    existing nodes.
+    `nodes` in the reply maps each node's role (for example "source", "composite") to its path;
+    `primary_output` is the node most worth capturing (td_capture_top) or reading next.
+    """
+    result = BridgeClient().apply_recipe(parent, recipe, options, x, y)
+    return cast(schemas.AppliedRecipe, result)
+
+
 @mcp.tool(annotations=_DESTRUCTIVE)
 def td_undo(steps: int = 1) -> schemas.HistoryResult:
     """Undo the most recent changes made through this server, newest first.

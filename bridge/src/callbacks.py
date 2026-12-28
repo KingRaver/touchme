@@ -26,11 +26,17 @@ to each requested frame and restores it before replying. Stateful networks cooke
 keep what changed (a feedback loop advances, a Trail CHOP records the frames), with no undo
 entry or audit line.
 Change routes (POST, JSON object body): /create, /connect, /disconnect, /set-parameters,
-/delete, /layout, /undo, /redo, /timeline. Each change is one TouchDesigner undo entry and is
-written to the audit log before it is applied; if the log cannot be written, nothing is changed.
-The bridge's own component and TouchDesigner's /ui and /sys networks cannot be changed through
-these routes. That guards against mistakes only: a parameter expression is Python run by
-TouchDesigner, so any caller that can set one can reach anything (decisions/0003).
+/delete, /layout, /undo, /redo, /timeline, /instantiate-palette, /apply-recipe. Each change is
+one TouchDesigner undo entry and is written to the audit log before it is applied; if the log
+cannot be written, nothing is changed. The bridge's own component and TouchDesigner's /ui and
+/sys networks cannot be changed through these routes. That guards against mistakes only: a
+parameter expression is Python run by TouchDesigner, so any caller that can set one can reach
+anything (decisions/0003).
+/instantiate-palette loads a named component from TouchDesigner's own Palette folders
+(app.paletteFolder, app.userPaletteFolder) via COMP.loadTox(); the caller never supplies a
+filesystem path, only a name to look up in those two folders. /apply-recipe builds one of a
+fixed set of known-good small networks (RECIPES) from scratch, the same way a caller using
+/create, /connect and /set-parameters one call at a time would.
 
 Test builds only (build_spike.py --test-fixtures): GET /ensure-demo, which creates a demo TOP
 inside the bridge's own container, and GET /foreign-edit, which adds an undo entry this server
@@ -71,10 +77,11 @@ if TYPE_CHECKING:
 TOKEN = "__TOKEN__"
 _FIXTURES_FLAG = "__TEST_FIXTURES__"  # "1" or "0", set by build_spike.py
 ENABLE_TEST_FIXTURES = _FIXTURES_FLAG == "1"
-# 0.3.0 added the POST change routes, 0.4.0 added /describe-type, and 0.5.0 added /performance,
-# /chop, /dat, /sop-info, /contact-cells and /timeline. A server that requires the newer version
-# refuses an older bridge with a rebuild message instead of a "no route" error.
-API_VERSION = "0.5.0"
+# 0.3.0 added the POST change routes, 0.4.0 added /describe-type, 0.5.0 added /performance,
+# /chop, /dat, /sop-info, /contact-cells and /timeline, and 0.6.0 added /instantiate-palette and
+# /apply-recipe. A server that requires the newer version refuses an older bridge with a
+# rebuild message instead of a "no route" error.
+API_VERSION = "0.6.0"
 # Built from pieces so build_spike.py's replace of the token placeholder cannot rewrite it.
 _TOKEN_PLACEHOLDER = "__TOK" + "EN__"
 _AUDIT_SETTING = "__AUDIT_LOG__"  # a file path, set by build_spike.py
@@ -177,6 +184,24 @@ MAX_CONTACT_CELLS = 48
 MAX_CONTACT_CELL_PIXELS = 480 * 480
 MAX_CONTACT_CELL_BYTES = 768 * 1024
 MAX_CONTACT_TOTAL_BYTES = 10 * 1024 * 1024
+# /instantiate-palette and /apply-recipe share the /create-style layout gap.
+RECIPE_GAP_X = 230
+# feedback_loop: opacity the previous frame keeps on each pass.
+FEEDBACK_DECAY = 0.92
+# audio_reactive_chain: gain from RMS loudness to a Noise TOP's Amplitude.
+AUDIO_GAIN = 2.0
+# A minimal GLSL TOP pixel shader that inverts its input, from docs.derivative.ca's
+# "Write a GLSL TOP" article (sTD2DInputs, vUV and TDOutputSwizzle are TouchDesigner's own
+# built-ins, not something this bridge defines).
+_GLSL_INVERT_PIXEL_SHADER = (
+	"layout(location = 0) out vec4 fragColor;\n"
+	"void main()\n"
+	"{\n"
+	"\tvec4 inputColor = texture(sTD2DInputs[0], vUV.st);\n"
+	"\tvec4 color = vec4(1.0 - inputColor.rgb, inputColor.a);\n"
+	"\tfragColor = TDOutputSwizzle(color);\n"
+	"}\n"
+)
 
 
 def _header(request, name):
@@ -1984,6 +2009,341 @@ def _timeline(body, context):
 	return _apply_change(context, summary, dict(body), apply)
 
 
+def _default_origin(before):
+	"""Where a new node (or the first of a group) goes when no position was asked for: to the
+	right of whatever already exists, same rule as /create."""
+	placed = [o for o in before if getattr(o, "dock", None) is None]
+	if not placed:
+		return (0, 0)
+	rightmost = max(placed, key=lambda o: o.nodeX + o.nodeWidth)
+	return (rightmost.nodeX + rightmost.nodeWidth + LAYOUT_GAP_X, rightmost.nodeY)
+
+
+def _palette_roots():
+	"""TouchDesigner's own Palette folders, source-tagged. A caller never supplies a path:
+	/instantiate-palette only loads a .tox found under one of these two."""
+	roots = []
+	builtin = getattr(app, "paletteFolder", None)
+	if builtin:
+		roots.append(("builtin", builtin))
+	user = getattr(app, "userPaletteFolder", None)
+	if user and user != builtin:
+		roots.append(("user", user))
+	return roots
+
+
+def _palette_entries():
+	"""Every .tox under the Palette folders: name (file stem), category (its subfolder, "/"
+	separated, None at the top level), source, and the real file path to load."""
+	entries = []
+	for source, root in _palette_roots():
+		if not root or not os.path.isdir(root):
+			continue
+		for dirpath, _dirnames, filenames in os.walk(root):
+			for filename in filenames:
+				if not filename.lower().endswith(".tox"):
+					continue
+				category = os.path.relpath(dirpath, root).replace(os.sep, "/")
+				entries.append(
+					{
+						"name": filename[:-4],
+						"category": None if category == "." else category,
+						"source": source,
+						"path": os.path.join(dirpath, filename),
+					}
+				)
+	entries.sort(key=lambda e: (e["name"].lower(), e["category"] or "", e["source"]))
+	return entries
+
+
+def _instantiate_palette(body, context):
+	_only_keys(body, "parent", "name", "category", "rename", "x", "y")
+	parent_path = _text(body, "parent")
+	name = _text(body, "name")
+	category = body.get("category")
+	if category is not None and not isinstance(category, str):
+		raise _Refused("category must be a string")
+	rename = body.get("rename")
+	if rename is not None and (not isinstance(rename, str) or not _NAME_RULE.fullmatch(rename)):
+		raise _Refused("rename may contain only letters, digits and underscores")
+	box = _changeable(parent_path)
+	if getattr(box, "family", None) != "COMP":
+		raise _Refused("%s is a %s. Palette components can only be loaded inside a COMP." % (box.path, box.family))
+	entries = _palette_entries()
+	matches = [e for e in entries if e["name"] == name]
+	if category is not None:
+		matches = [e for e in matches if e["category"] == category]
+	if not matches:
+		close = _suggest(name, {e["name"] for e in entries})
+		raise _Refused(
+			"no palette component named %r.%s Search td_search_docs for the one you want; its "
+			"help page is titled with the component's name."
+			% (name, " Closest: %s." % ", ".join(close) if close else "")
+		)
+	if len(matches) > 1:
+		cats = sorted({e["category"] or "(top level)" for e in matches})
+		raise _Refused(
+			"%d palette components are named %r; give category to pick one (%s)"
+			% (len(matches), name, ", ".join(cats))
+		)
+	chosen = matches[0]
+	x, y = body.get("x"), body.get("y")
+	if (x is None) != (y is None):
+		raise _Refused("give both x and y, or neither")
+	if x is not None:
+		x, y = _integer(body, "x", 0), _integer(body, "y", 0)
+
+	def apply():
+		before = _all_children(box)
+		before_paths = {o.path for o in before}
+		try:
+			made = box.loadTox(chosen["path"])
+		except Exception as exc:
+			raise _Refused("TouchDesigner could not load %r: %s" % (name, exc))
+		if made is None:
+			raise _Refused("TouchDesigner did not load %r" % name)
+		if rename and made.name != rename:
+			with contextlib.suppress(Exception):
+				made.name = rename
+		extras = [o for o in _all_children(box) if o.path not in before_paths and o.path != made.path]
+		want = (x, y) if x is not None else _default_origin(before)
+		dx, dy = want[0] - made.nodeX, want[1] - made.nodeY
+		for item in [made] + extras:
+			item.nodeX += dx
+			item.nodeY += dy
+		return {
+			"path": made.path,
+			"type": made.type,
+			"family": made.family,
+			"name": made.name,
+			"requested_name": name,
+			"category": chosen["category"],
+			"source": chosen["source"],
+			"renamed": bool(rename) and made.name != rename,
+			"x": made.nodeX,
+			"y": made.nodeY,
+			"also_created": sorted(o.path for o in extras),
+		}
+
+	summary = "%s in %s" % (name, box.path)
+	return _apply_change(context, summary, dict(body), apply)
+
+
+def _recipe_create(box, origin, optype, dx, dy, name=None):
+	made = box.create(optype, name) if name else box.create(optype)
+	made.nodeX, made.nodeY = origin[0] + dx, origin[1] + dy
+	return made
+
+
+def _recipe_wire(source, out_index, target, in_index):
+	try:
+		source.outputConnectors[out_index].connect(target.inputConnectors[in_index])
+	except Exception as exc:
+		raise _Refused(
+			"could not wire %s into %s: %s" % (source.path, target.path, type(exc).__name__)
+		) from exc
+
+
+def _recipe_set(target, par_name, value):
+	par = target.par[par_name]
+	if par is None:
+		raise _Refused("%s has no parameter %r" % (target.path, par_name))
+	_set_one(par, "value", value)
+
+
+def _recipe_expr(target, par_name, expr):
+	par = target.par[par_name]
+	if par is None:
+		raise _Refused("%s has no parameter %r" % (target.path, par_name))
+	_set_one(par, "expr", expr)
+	try:
+		par.eval()
+	except Exception as exc:
+		raise _Refused("the recipe's expression for %s does not evaluate: %s" % (par_name, exc))
+
+
+def _build_feedback_loop(box, origin, options):
+	"""Generative: a small circle orbits over a faded copy of the previous frame, leaving a trail.
+	The Composite TOP is the Feedback TOP's Target TOP, with a Level TOP between them that fades
+	each pass (docs.derivative.ca's Feedback TOP article: "other filter TOPs can be added in
+	between the Feedback TOP and its Target TOP"). The source must leave pixels transparent and
+	move, or the loop has no visible effect (research/PHASE5_LIVE_RESULTS.md)."""
+	circle = _recipe_create(box, origin, "circleTOP", 0, 100)
+	feedback = _recipe_create(box, origin, "feedbackTOP", 0, 0)
+	decay = _recipe_create(box, origin, "levelTOP", RECIPE_GAP_X, 0)
+	composite = _recipe_create(box, origin, "compositeTOP", 2 * RECIPE_GAP_X, 50)
+	_recipe_set(circle, "radiusx", 0.08)
+	_recipe_set(circle, "radiusy", 0.08)
+	_recipe_expr(circle, "centerx", "math.cos(absTime.seconds * 2) * 0.3")
+	_recipe_expr(circle, "centery", "math.sin(absTime.seconds * 2) * 0.3")
+	_recipe_wire(circle, 0, feedback, 0)
+	_recipe_wire(feedback, 0, decay, 0)
+	_recipe_wire(circle, 0, composite, 0)
+	_recipe_wire(decay, 0, composite, 1)
+	_recipe_set(decay, "opacity", FEEDBACK_DECAY)
+	_recipe_set(composite, "operand", "over")
+	_recipe_set(feedback, "top", composite.path)
+	_recipe_set(feedback, "reset", False)
+	return {
+		"nodes": {
+			"source": circle.path,
+			"feedback": feedback.path,
+			"decay": decay.path,
+			"composite": composite.path,
+		},
+		"primary_output": composite.path,
+	}
+
+
+def _build_glsl_invert_pass(box, origin, options):
+	"""Generative: a Noise TOP through a GLSL TOP running a minimal pixel shader (the exact
+	sampling/output idiom from "Write a GLSL TOP") that inverts its input. A fresh GLSL TOP
+	docks its own pixel-shader DAT; that one is reused if present, matching how a person using
+	the UI would edit it, rather than adding a second, unused DAT."""
+	noise = _recipe_create(box, origin, "noiseTOP", 0, 50)
+	before = {o.path for o in _all_children(box)}
+	glsl = _recipe_create(box, origin, "glslTOP", RECIPE_GAP_X, 50)
+	docked = [o for o in _all_children(box) if o.path not in before and o.path != glsl.path]
+	shader = next((o for o in docked if o.family == "DAT" and o.name.endswith("_pixel")), None)
+	if shader is None:
+		shader = next((o for o in docked if o.family == "DAT"), None)
+	if shader is None:
+		shader = _recipe_create(box, origin, "textDAT", RECIPE_GAP_X, -100)
+	shader.text = _GLSL_INVERT_PIXEL_SHADER
+	_recipe_wire(noise, 0, glsl, 0)
+	_recipe_set(glsl, "pixeldat", shader.path)
+	return {
+		"nodes": {"source": noise.path, "shader": shader.path, "glsl": glsl.path},
+		"primary_output": glsl.path,
+	}
+
+
+def _build_audio_reactive_chain(box, origin, options):
+	"""Audio: an Audio File In CHOP (no hardware, so this is testable without a microphone; a new
+	one plays a sample file that ships with TouchDesigner), reduced to one loudness value by an
+	Analyze CHOP (RMS power), scaled by a Math CHOP, driving a Noise TOP's Amplitude by
+	expression (op(path)[0], the documented idiom for using a CHOP channel in a parameter)."""
+	audio_file = options.get("audio_file")
+	if audio_file is not None and (not isinstance(audio_file, str) or not audio_file):
+		raise _Refused("audio_file must be a non-empty string")
+	audiofile = _recipe_create(box, origin, "audiofileinCHOP", 0, 100)
+	loudness = _recipe_create(box, origin, "analyzeCHOP", RECIPE_GAP_X, 100)
+	scaled = _recipe_create(box, origin, "mathCHOP", 2 * RECIPE_GAP_X, 100)
+	visual = _recipe_create(box, origin, "noiseTOP", 3 * RECIPE_GAP_X, 100)
+	if audio_file:
+		_recipe_set(audiofile, "file", audio_file)
+	_recipe_set(audiofile, "mono", True)
+	_recipe_set(loudness, "function", "rmspower")
+	_recipe_set(scaled, "gain", AUDIO_GAIN)
+	_recipe_wire(audiofile, 0, loudness, 0)
+	_recipe_wire(loudness, 0, scaled, 0)
+	_recipe_expr(visual, "amp", "op(%r)[0]" % scaled.path)
+	return {
+		"nodes": {
+			"audio": audiofile.path,
+			"loudness": loudness.path,
+			"gain": scaled.path,
+			"visual": visual.path,
+		},
+		"primary_output": visual.path,
+	}
+
+
+def _build_projector_output_window(box, origin, options):
+	"""Projection mapping: a Window COMP pinned to one display, borders off, showing a source
+	TOP via its Window Operator parameter (a Window COMP takes no wired input at all)."""
+	display = options.get("display", 0)
+	if isinstance(display, bool) or not isinstance(display, int):
+		raise _Refused("display must be an integer")
+	source = _recipe_create(box, origin, "noiseTOP", 0, 0)
+	window = _recipe_create(box, origin, "windowCOMP", RECIPE_GAP_X, 0)
+	_recipe_set(window, "winop", source.path)
+	_recipe_set(window, "borders", False)
+	_recipe_set(window, "display", display)
+	return {
+		"nodes": {"source": source.path, "window": window.path},
+		"primary_output": source.path,
+	}
+
+
+def _build_installation_trigger_response(box, origin, options):
+	"""Installations: a square-wave LFO CHOP stands in for a sensor/presence signal
+	(deterministic, no hardware needed). A Trigger CHOP turns each rise into an attack, decay,
+	sustain and release envelope that drives a Level TOP's Opacity over a source TOP."""
+	trigger = _recipe_create(box, origin, "lfoCHOP", 0, 150)
+	envelope = _recipe_create(box, origin, "triggerCHOP", RECIPE_GAP_X, 150)
+	source = _recipe_create(box, origin, "noiseTOP", 0, 0)
+	response = _recipe_create(box, origin, "levelTOP", RECIPE_GAP_X, 0)
+	_recipe_set(trigger, "wavetype", "square")
+	_recipe_set(trigger, "frequency", 0.5)
+	_recipe_set(envelope, "threshup", 0.5)
+	_recipe_set(envelope, "attack", 0.1)
+	_recipe_set(envelope, "release", 0.5)
+	_recipe_wire(trigger, 0, envelope, 0)
+	_recipe_wire(source, 0, response, 0)
+	_recipe_expr(response, "opacity", "op(%r)[0]" % envelope.path)
+	return {
+		"nodes": {
+			"trigger": trigger.path,
+			"envelope": envelope.path,
+			"source": source.path,
+			"response": response.path,
+		},
+		"primary_output": response.path,
+	}
+
+
+# Domain order follows plans/TD_MCP_BUILD.md's Q3: generative, audio, projection, installations.
+RECIPES = {
+	"feedback_loop": _build_feedback_loop,
+	"glsl_invert_pass": _build_glsl_invert_pass,
+	"audio_reactive_chain": _build_audio_reactive_chain,
+	"projector_output_window": _build_projector_output_window,
+	"installation_trigger_response": _build_installation_trigger_response,
+}
+RECIPE_OPTIONS = {
+	"feedback_loop": (),
+	"glsl_invert_pass": (),
+	"audio_reactive_chain": ("audio_file",),
+	"projector_output_window": ("display",),
+	"installation_trigger_response": (),
+}
+
+
+def _apply_recipe(body, context):
+	_only_keys(body, "parent", "recipe", "options", "x", "y")
+	parent_path = _text(body, "parent")
+	recipe = _text(body, "recipe")
+	options = body.get("options") if body.get("options") is not None else {}
+	if not isinstance(options, dict):
+		raise _Refused("options must be an object")
+	builder = RECIPES.get(recipe)
+	if builder is None:
+		raise _Refused("unknown recipe %r. Available: %s" % (recipe, ", ".join(sorted(RECIPES))))
+	_only_keys(options, *RECIPE_OPTIONS[recipe])
+	box = _changeable(parent_path)
+	if getattr(box, "family", None) != "COMP":
+		raise _Refused("%s is a %s. Recipes can only be built inside a COMP." % (box.path, box.family))
+	x, y = body.get("x"), body.get("y")
+	if (x is None) != (y is None):
+		raise _Refused("give both x and y, or neither")
+	if x is not None:
+		x, y = _integer(body, "x", 0), _integer(body, "y", 0)
+
+	def apply():
+		before = _all_children(box)
+		before_paths = {o.path for o in before}
+		origin = (x, y) if x is not None else _default_origin(before)
+		result = builder(box, origin, dict(options))
+		known = set(result.get("nodes", {}).values())
+		extras = [o for o in _all_children(box) if o.path not in before_paths and o.path not in known]
+		result["also_created"] = sorted(o.path for o in extras)
+		result["recipe"] = recipe
+		return result
+
+	return _apply_change(context, "%s in %s" % (recipe, box.path), dict(body), apply)
+
+
 def _run_change(route, body):
 	context = {"id": secrets.token_hex(4), "action": route.lstrip("/")}
 	try:
@@ -2051,6 +2411,8 @@ CHANGE_ROUTES = {
 	"/undo": _undo,
 	"/redo": _redo,
 	"/timeline": _timeline,
+	"/instantiate-palette": _instantiate_palette,
+	"/apply-recipe": _apply_recipe,
 }
 
 

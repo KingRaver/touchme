@@ -23,8 +23,8 @@ DEFAULT_TIMEOUT_S = 10.0
 # package's version. MIN is the oldest bridge build this client will talk to; EXPECTED is
 # what it was built and tested against. A bridge below MIN is refused outright so a stale
 # bridge fails with "rebuild it" instead of a confusing 404 on a route it does not have yet.
-MIN_API_VERSION = "0.5.0"
-EXPECTED_API_VERSION = "0.5.0"
+MIN_API_VERSION = "0.6.0"
+EXPECTED_API_VERSION = "0.6.0"
 # The bridge's Web Server DAT listens on IPv4 127.0.0.1 only (Phase 0), and "localhost" can
 # resolve to ::1 first and be refused, so no other spelling is accepted.
 _LOOPBACK_HOSTS = {"127.0.0.1"}
@@ -382,6 +382,32 @@ class BridgeClient:
         end: float | None = None,
     ) -> dict[str, Any]:
         return self._change("/timeline", {"play": play, "frame": frame, "start": start, "end": end})
+
+    def instantiate_palette(
+        self,
+        parent: str,
+        name: str,
+        category: str | None = None,
+        rename: str | None = None,
+        x: int | None = None,
+        y: int | None = None,
+    ) -> dict[str, Any]:
+        return self._change(
+            "/instantiate-palette",
+            {"parent": parent, "name": name, "category": category, "rename": rename, "x": x, "y": y},
+        )
+
+    def apply_recipe(
+        self,
+        parent: str,
+        recipe: str,
+        options: dict[str, Any] | None = None,
+        x: int | None = None,
+        y: int | None = None,
+    ) -> dict[str, Any]:
+        return self._change(
+            "/apply-recipe", {"parent": parent, "recipe": recipe, "options": options, "x": x, "y": y}
+        )
 
     def contact_cells(
         self, paths: list[str], frames: list[float] | None = None, fmt: str = "png"

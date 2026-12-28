@@ -246,6 +246,8 @@ CHANGE_TOOLS = {
     "td_undo": (True, False),
     "td_redo": (True, False),
     "td_timeline": (True, False),  # overwrites the playhead and range
+    "td_instantiate_palette": (False, False),
+    "td_apply_recipe": (False, False),
 }
 
 

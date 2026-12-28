@@ -2,6 +2,24 @@
 
 Newest first. Progress and evidence for planned work live in [plans/TD_MCP_BUILD.md](plans/TD_MCP_BUILD.md); this file records what changed and why.
 
+## 2026-12-28: Phase 5, recipes
+
+### Added
+- `td_instantiate_palette`: loads a component by name from TouchDesigner's own Palette folders. An unknown name is refused with suggestions, and a name found in more than one folder asks for a `category`.
+- `td_apply_recipe`: builds one of five known-good networks in one undo step, one or more per design domain. `feedback_loop` and `glsl_invert_pass` (generative), `audio_reactive_chain` (audio), `projector_output_window` (projection mapping), `installation_trigger_response` (installations).
+- `research/PHASE5_LIVE_RESULTS.md`: how each recipe behaved on the live build, including the three that were redesigned after their first run.
+- `.DS_Store` is ignored.
+
+### Changed
+- The bridge `API_VERSION` and the server's minimum are now `0.6.0`: rebuild the bridge and load the new `.tox`.
+
+### Security
+- `td_instantiate_palette` takes no path. It looks the name up in folders the bridge reads from the running app, so the caller cannot point it at a file.
+
+### Known gaps
+- Not checked live: a projector or second display, opening the Window COMP, user palette components, and `audio_file` with a file of your own.
+- `td_get_parameters` reports an expression's `mode` as `ParMode.EXPRESSION`, while `td_set_parameters` reports `EXPRESSION`.
+
 ## 2026-11-26: Phase 4, performance and data
 
 ### Added
