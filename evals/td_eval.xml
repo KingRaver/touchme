@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ten read-only questions for a model that has only the td-mcp tools. Build the network they ask
+  about first: uv run python evals/build_fixture.py (see evals/build_fixture.py).
+
+  Answers hold for TouchDesigner 2025.33230. tests/integration/test_eval.py derives each one
+  again through the server; run it after changing the fixture, the questions or the build.
+-->
+<evaluation>
+  <qa_pair>
+    <question>The twelve tile TOPs in /td_eval/tiles are all meant to render at the same resolution, and one of them does not. Which one? Answer with the operator name only.</question>
+    <answer>tile_09</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Several sources in /td_eval/routing are switched before reaching out1. Which source TOP's picture actually arrives there right now? Answer with the operator name only.</question>
+    <answer>src_ember</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>In /td_eval/looks there are three final TOPs (their names start with "final"). Exactly one of them renders a red disc on a blue background. Which one? Answer with the operator name only.</question>
+    <answer>final_2</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Something under /td_eval/broken is looking for an operator that does not exist. What is the name of the missing operator? Answer with the name only, without its path.</question>
+    <answer>camera_feed</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>The blur size of /td_eval/control/soften is not typed in: it follows a chain of CHOPs back to one number that was entered by hand. What is that hand-entered number? Answer with the number only.</question>
+    <answer>6</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>The CHOP /td_eval/data/sensor holds a long recording. At which sample index, counting from 0, is the humidity reading highest? Answer with the index only.</question>
+    <answer>2213</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>The table /td_eval/data/cues is a show's cue sheet. Of the cues in the atrium, which one runs longest? Answer with its cue_id only.</question>
+    <answer>C0612</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>How wide, along X, is the geometry that /td_eval/geometry/out1 actually outputs? Answer with the number only, without units.</question>
+    <answer>6</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>In this TouchDesigner build, the Noise CHOP and the Noise TOP both offer a choice of noise type. Which type can the Noise CHOP produce that the Noise TOP cannot? Answer with the parameter's menu name, in lower case.</question>
+    <answer>brownian</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>You are writing your own pixel shader for a GLSL TOP. According to this installation's documentation, which TouchDesigner function should the output colour be passed through so its channels land in the right place? Answer with the function name only, without parentheses.</question>
+    <answer>TDOutputSwizzle</answer>
+  </qa_pair>
+</evaluation>

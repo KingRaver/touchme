@@ -35,7 +35,7 @@ packages = ["src/td_mcp"]
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "tests", "evals"]
 
 [tool.ruff.lint.per-file-ignores]
 # Runs inside TouchDesigner: op/parent/app/constantTOP are injected globals.
@@ -43,8 +43,11 @@ src = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# build_fixture.py and td_harness.py, shared by tests and the eval set.
+pythonpath = ["tests", "evals"]
 addopts = "-m 'not integration'"
 markers = ["integration: needs a live TouchDesigner with the bridge loaded (opt-in)"]
 
 [tool.pyright]
-include = ["src", "tests", "bridge"]
+include = ["src", "tests", "bridge", "evals"]
+extraPaths = ["tests", "evals"]

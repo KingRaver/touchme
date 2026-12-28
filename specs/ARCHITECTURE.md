@@ -73,7 +73,7 @@ Long operations must not freeze TouchDesigner. The bridge enforces a per-request
 
 ## Repository layout
 
-Documentation lives in purpose-named top-level folders. Code folders (`src/`, `bridge/`, `tests/`) now exist; `evals/` is created with the first eval.
+Documentation lives in purpose-named top-level folders. Code folders are `src/`, `bridge/`, `tests/` and `evals/`.
 
 ```
 touchme/
@@ -89,8 +89,8 @@ touchme/
   src/td_mcp/   MCP server: server.py, client.py, tools/, schemas.py, errors.py, docs_index.py
   bridge/       TD side: src/ (callbacks.py now; handlers/ and dispatch.py planned), build_spike.py,
                 and build/ (the built .tox and its token; gitignored, never committed)
-  tests/        unit/ (fake bridge) and integration/ (real TouchDesigner, opt-in)
-  evals/        td_eval.xml (10 question evaluation set)
+  tests/        unit/ (fake bridge), integration/ (real TouchDesigner, opt-in) and golden/ (images)
+  evals/        td_eval.xml (10 question evaluation set), build_fixture.py (the network it asks about)
 ```
 
 The `.tox` is binary. Bridge source stays as plain `.py` in `bridge/src/`, and a script rebuilds the `.tox`.
