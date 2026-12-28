@@ -2,7 +2,7 @@
 
 Type: plan
 Status: open
-Last verified: 2026-12-28 at `9f2cf82`
+Last verified: 2026-12-28 at `e7f1047`
 
 This plan owns all progress for building the server. Other documents link here and do not restate status.
 
@@ -196,6 +196,7 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
 ### Phase 6: Evaluation
 
 - [x] 10 question eval set (`evals/td_eval.xml`)
+  - Note 2026-12-28: the verified code is committed as `e7f1047`.
   - Verified 2026-12-28 on the uncommitted working tree over `a26e125`, TouchDesigner 2025.33230:
     ten read-only questions, most about a network `evals/build_fixture.py` builds in `/td_eval`.
     `tests/integration/test_eval.py` derives every answer through the real stdio server, using
@@ -206,6 +207,7 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
     refuses a Table DAT cell expression that uses `me.subRow`, so the fixture loads its tables
     through a temporary file.
 - [x] Visual regression suite: known networks, capture, compare to golden images
+  - Note 2026-12-28: the verified code is committed as `e7f1047`.
   - Verified 2026-12-28 on the uncommitted working tree over `a26e125`, TouchDesigner 2025.33230:
     `tests/integration/test_visual_regression.py` compares six static networks with the images in
     `tests/golden/`, each checked by eye when recorded. They matched on later renders, a disc moved
