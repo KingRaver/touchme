@@ -23,8 +23,8 @@ DEFAULT_TIMEOUT_S = 10.0
 # package's version. MIN is the oldest bridge build this client will talk to; EXPECTED is
 # what it was built and tested against. A bridge below MIN is refused outright so a stale
 # bridge fails with "rebuild it" instead of a confusing 404 on a route it does not have yet.
-MIN_API_VERSION = "0.6.0"
-EXPECTED_API_VERSION = "0.6.0"
+MIN_API_VERSION = "0.7.0"
+EXPECTED_API_VERSION = "0.7.0"
 # The bridge's Web Server DAT listens on IPv4 127.0.0.1 only (Phase 0), and "localhost" can
 # resolve to ::1 first and be refused, so no other spelling is accepted.
 _LOOPBACK_HOSTS = {"127.0.0.1"}
@@ -35,7 +35,7 @@ _UNEXPECTED = (
 )
 
 
-def _read_token() -> str:
+def read_token() -> str:
     token = os.environ.get("TD_MCP_TOKEN", "").strip()
     if token:
         return token
@@ -61,7 +61,7 @@ def _parse_version(value: str) -> tuple[int, ...]:
     return tuple(int(part) for part in value.split("."))
 
 
-def _check_api_version(body: dict[str, Any]) -> None:
+def check_api_version(body: dict[str, Any]) -> None:
     """Raise unless the bridge's own reported API version meets MIN_API_VERSION.
 
     Every bridge reply carries `api_version` at the top level (bridge/src/callbacks.py's
@@ -150,9 +150,11 @@ class BridgeClient:
         """GET a bridge route and return the decoded JSON object. Raises BridgeError."""
         return self._request("GET", route, params=params)
 
-    def post(self, route: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def post(
+        self, route: str, payload: dict[str, Any], timeout_s: float | None = None
+    ) -> dict[str, Any]:
         """POST a change to the bridge. Never retried: a repeat could apply the change twice."""
-        return self._request("POST", route, payload=payload)
+        return self._request("POST", route, payload=payload, timeout_s=timeout_s)
 
     def _request(
         self,
@@ -160,12 +162,14 @@ class BridgeClient:
         route: str,
         params: dict[str, Any] | None = None,
         payload: dict[str, Any] | None = None,
+        timeout_s: float | None = None,
     ) -> dict[str, Any]:
-        token = self._token or _read_token()
+        timeout_s = timeout_s or self._timeout_s
+        token = self._token or read_token()
         try:
             # trust_env=False: never route the token through HTTP_PROXY/ALL_PROXY.
             with httpx.Client(
-                timeout=self._timeout_s, transport=self._transport, trust_env=False
+                timeout=timeout_s, transport=self._transport, trust_env=False
             ) as http:
                 resp = http.request(
                     method,
@@ -193,7 +197,7 @@ class BridgeClient:
                     f"the bridge loaded? ({type(exc).__name__})"
                 ) from exc
             raise BridgeError(
-                f"TouchDesigner did not answer within {self._timeout_s:g}s. "
+                f"TouchDesigner did not answer within {timeout_s:g}s. "
                 "It may be busy cooking; try again."
             ) from exc
         try:
@@ -219,9 +223,9 @@ class BridgeClient:
             # build), and a foreign service never has one, so only check it when present:
             # an old bridge still gets the rebuild message, anything else gets the HTTP error.
             if "api_version" in body:
-                _check_api_version(body)
+                check_api_version(body)
             raise BridgeError(f"Bridge error (HTTP {resp.status_code}): {body.get('error', body)}")
-        _check_api_version(body)
+        check_api_version(body)
         return body
 
     def _result(self, route: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -237,10 +241,12 @@ class BridgeClient:
             raise BridgeError(str(result["error"]))
         return result
 
-    def _change(self, route: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def _change(
+        self, route: str, payload: dict[str, Any], timeout_s: float | None = None
+    ) -> dict[str, Any]:
         """POST a change. Fields that are None are left out; a bridge refusal raises."""
         body = {key: value for key, value in payload.items() if value is not None}
-        result = self.post(route, body).get("result")
+        result = self.post(route, body, timeout_s).get("result")
         if not isinstance(result, dict):
             raise BridgeError(_UNEXPECTED)
         if "error" in result:
@@ -289,6 +295,12 @@ class BridgeClient:
 
     def redo(self, steps: int = 1) -> dict[str, Any]:
         return self._change("/redo", {"steps": steps})
+
+    def exec_python(self, code: str, timeout_s: int = 5) -> dict[str, Any]:
+        # Wait longer than the bridge's own limit, so its report of a timeout arrives.
+        return self._change(
+            "/exec", {"code": code, "timeout_s": timeout_s}, timeout_s=timeout_s + self._timeout_s
+        )
 
     def ping(self) -> dict[str, Any]:
         return self._result("/ping")

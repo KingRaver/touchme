@@ -368,3 +368,30 @@ class AppliedRecipe(ChangeResult):
     nodes: dict[str, str]  # role (for example "source", "composite") -> operator path
     primary_output: str  # the node most worth capturing or reading next
     also_created: list[str]  # operators TouchDesigner added alongside the recipe's own nodes
+
+
+class Event(TypedDict):
+    # "edit" and "undone" carry `label`; "error", "warning" and their "_cleared" forms carry
+    # `path` and `message`.
+    type: str
+    label: NotRequired[str]
+    path: NotRequired[str]
+    message: NotRequired[str]
+
+
+class EventBatch(TypedDict):
+    events: list[Event]
+    dropped: int
+    newly_subscribed: bool
+    connected: bool
+
+
+class ExecResult(TypedDict):
+    ok: bool
+    failure: str | None
+    value: str | None
+    output: str
+    output_truncated: bool
+    rolled_back: bool | None
+    undo_label: str | None
+    audit_warning: str | None

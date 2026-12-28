@@ -215,4 +215,31 @@ the construction rules above, except that it names no path:
 
 | Tool | Purpose |
 |---|---|
-| `td_exec_python` | Run Python in TouchDesigner. Disabled by default, audited, time-limited. Whether it ships at all is an open question in `plans/TD_MCP_BUILD.md`. |
+| `td_exec_python` | Run Python in TouchDesigner. Disabled by default, audited, time-limited (`decisions/0004-gated-exec-python.md`). |
+
+`td_exec_python`:
+
+- Refused until a person turns on **Allow td_exec_python** on the bridge component's Security page.
+  The toggle is off again after the bridge's web server restarts.
+- `code` is at most 20000 characters and is audited in full before it runs. `op`, `app`,
+  `project`, `ui` and TouchDesigner's `td` names are available. Returns `output` (printed text,
+  at most 20000 characters), `value` (the `repr` of a final expression, at most 4000), and `ok`,
+  `failure` and `rolled_back`. The bridge token is replaced with `<redacted>` in all of them.
+- `timeout_s` is 1 to 30, 5 by default. It stops Python loops, not one long call into
+  TouchDesigner or C, nor code that catches `BaseException`.
+- A run is one undo block, even if it changes nothing. On an exception or timeout the block is
+  undone; what TouchDesigner does not record for undo stays.
+- Annotated destructive and open-world.
+
+## Events
+
+| Tool | Purpose |
+|---|---|
+| `td_get_events` | The user's edits and undos, and errors and warnings appearing or clearing, since the last call (`decisions/0005-events-over-websocket.md`). |
+
+- The first call subscribes and returns nothing earlier. `newly_subscribed` is true then, and after
+  a dropped connection. `wait_s` (0 to 30) waits for something if nothing has arrived.
+- Edit and undo events carry TouchDesigner's undo label only. Entries this server made are left out,
+  as are errors under `/ui`, `/sys` and the bridge component.
+- The bridge checks about once a second, also with the timeline paused. The server keeps at most
+  500 unread events and counts the rest in `dropped`. Read-only.

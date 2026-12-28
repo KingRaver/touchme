@@ -2,6 +2,25 @@
 
 Newest first. Progress and evidence for planned work live in [plans/TD_MCP_BUILD.md](plans/TD_MCP_BUILD.md); this file records what changed and why.
 
+## 2026-12-28: Phase 5, exec and events
+
+### Added
+- `td_exec_python`: runs Python inside TouchDesigner. Off until a person turns on the toggle on the bridge component. Audited, time-limited, one undo block.
+- `td_get_events`: the user's edits and undos, and errors appearing or clearing, pushed by the bridge over a WebSocket on the same port.
+- `decisions/0004` and `0005`, and `research/PHASE5_EXEC_EVENTS_RESULTS.md`.
+
+### Changed
+- The bridge `API_VERSION` and the server's minimum are now `0.7.0`: rebuild the bridge and load the new `.tox`.
+- `websockets` is now a direct dependency.
+
+### Security
+- `td_exec_python` can do anything your user can while its toggle is on. The toggle guards against mistakes, not a hostile caller (`decisions/0004`).
+
+### Known gaps
+- Events have not been checked against edits made by hand in the editor.
+- The time limit cannot interrupt a single long call such as a sleep or a heavy cook.
+- The Phase 1 report of the bridge not answering with TouchDesigner in the background was closed without a fix. Its cause is not confirmed.
+
 ## 2026-12-28: Phase 6, evaluation
 
 ### Added

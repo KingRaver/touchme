@@ -14,6 +14,8 @@ dependencies = [
     # td_capture_contact_sheet decodes each cell the bridge returns and tiles them into one
     # image on the server side (not inside TouchDesigner's main thread).
     "pillow>=13.0.0",
+    # td_get_events: the client side of the bridge's WebSocket (15 added `proxy`).
+    "websockets>=15",
 ]
 
 [project.scripts]

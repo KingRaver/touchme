@@ -25,6 +25,7 @@ READ_ONLY_TOOLS = [
     "td_describe_operator_type",
     "td_search_docs",
     "td_get_performance",
+    "td_get_events",
 ]
 
 # Tools returning a JSON-shaped result (everything but td_capture_top, which returns an MCP
@@ -248,6 +249,7 @@ CHANGE_TOOLS = {
     "td_timeline": (True, False),  # overwrites the playhead and range
     "td_instantiate_palette": (False, False),
     "td_apply_recipe": (False, False),
+    "td_exec_python": (True, True),  # arbitrary code
 }
 
 

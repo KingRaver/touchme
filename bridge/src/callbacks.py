@@ -26,7 +26,7 @@ to each requested frame and restores it before replying. Stateful networks cooke
 keep what changed (a feedback loop advances, a Trail CHOP records the frames), with no undo
 entry or audit line.
 Change routes (POST, JSON object body): /create, /connect, /disconnect, /set-parameters,
-/delete, /layout, /undo, /redo, /timeline, /instantiate-palette, /apply-recipe. Each change is
+/delete, /layout, /undo, /redo, /timeline, /instantiate-palette, /apply-recipe, /exec. Each change is
 one TouchDesigner undo entry and is written to the audit log before it is applied; if the log
 cannot be written, nothing is changed. The bridge's own component and TouchDesigner's /ui and
 /sys networks cannot be changed through these routes. That guards against mistakes only: a
@@ -37,15 +37,28 @@ anything (decisions/0003).
 filesystem path, only a name to look up in those two folders. /apply-recipe builds one of a
 fixed set of known-good small networks (RECIPES) from scratch, the same way a caller using
 /create, /connect and /set-parameters one call at a time would.
+/exec runs caller-supplied Python. It is refused unless the "Allow td_exec_python" toggle on the
+bridge component's Security page is on, which it is not by default (decisions/0004). The code is
+written to the audit log before it runs. Its time limit is a trace function: it stops Python
+loops, but not one long call into TouchDesigner or C, nor code that catches BaseException.
+WebSocket (same port): a client sends {"type": "auth", "token": ...} as its first message and is
+then sent {"type": "events", ...} messages for undo-stack changes this server did not make and
+for errors and warnings appearing or clearing (decisions/0005). While anyone is subscribed,
+tick() checks about once a second, rescheduling itself with run() against op.TDResources' clock,
+which keeps going when the project timeline is paused. TouchDesigner gives these WebSocket
+callbacks no headers, so Host and Origin cannot be checked here: the token is the only guard,
+and a client that has not sent it is sent nothing.
 
 Test builds only (build_spike.py --test-fixtures): GET /ensure-demo, which creates a demo TOP
-inside the bridge's own container, and GET /foreign-edit, which adds an undo entry this server
-did not make, standing in for a hand edit.
+inside the bridge's own container, GET /foreign-edit, which adds an undo entry this server did
+not make, standing in for a hand edit, and GET /set-exec-gate?on=0|1, which flips the
+/exec toggle that otherwise only a person can.
 
 TouchDesigner re-executes this module on every request (research/PHASE2_UNDO_RESULTS.md), so
 nothing may be kept in module globals between requests.
 """
 
+import ast
 import base64
 import contextlib
 import difflib
@@ -56,6 +69,7 @@ import math
 import os
 import re
 import secrets
+import sys
 import time
 import traceback
 from typing import TYPE_CHECKING
@@ -73,15 +87,16 @@ if TYPE_CHECKING:
 	families: Any = None
 	ui: Any = None
 	ParMode: Any = None
+	run: Any = None
 
 TOKEN = "__TOKEN__"
 _FIXTURES_FLAG = "__TEST_FIXTURES__"  # "1" or "0", set by build_spike.py
 ENABLE_TEST_FIXTURES = _FIXTURES_FLAG == "1"
 # 0.3.0 added the POST change routes, 0.4.0 added /describe-type, 0.5.0 added /performance,
 # /chop, /dat, /sop-info, /contact-cells and /timeline, and 0.6.0 added /instantiate-palette and
-# /apply-recipe. A server that requires the newer version refuses an older bridge with a
-# rebuild message instead of a "no route" error.
-API_VERSION = "0.6.0"
+# /apply-recipe, and 0.7.0 added /exec and the WebSocket event stream. A server that requires the
+# newer version refuses an older bridge with a rebuild message instead of a "no route" error.
+API_VERSION = "0.7.0"
 # Built from pieces so build_spike.py's replace of the token placeholder cannot rewrite it.
 _TOKEN_PLACEHOLDER = "__TOK" + "EN__"
 _AUDIT_SETTING = "__AUDIT_LOG__"  # a file path, set by build_spike.py
@@ -190,6 +205,26 @@ RECIPE_GAP_X = 230
 FEEDBACK_DECAY = 0.92
 # audio_reactive_chain: gain from RMS loudness to a Noise TOP's Amplitude.
 AUDIO_GAIN = 2.0
+# /exec: the gate parameter on the bridge component, and limits.
+EXEC_PAGE = "Security"
+EXEC_PAR = "Allowexec"
+MAX_EXEC_CODE = 20000
+DEFAULT_EXEC_SECONDS = 5
+MAX_EXEC_SECONDS = 30
+MAX_EXEC_OUTPUT = 20000
+MAX_EXEC_VALUE = 4000
+# WebSocket events. Storage keys (module globals do not survive a callback), how often the
+# project is checked, and the size limits of one message.
+SUBSCRIBERS_KEY = "td_mcp_subscribers"
+EVENT_STATE_KEY = "td_mcp_event_state"
+TICK_KEY = "td_mcp_tick"  # which chain of scheduled checks is the current one
+EVENT_INTERVAL_MS = 1000
+# args: the Web Server DAT's path and the chain's id. The module is looked up at run time, since
+# the one that scheduled this is gone by then.
+_TICK_SCRIPT = "op(args[0]).par.callbacks.eval().module.tick(op(args[0]), args[1])"
+MAX_EVENTS_PER_MESSAGE = 50
+MAX_EVENT_TEXT = 500
+MAX_AUTH_MESSAGE = 4096
 # A minimal GLSL TOP pixel shader that inverts its input, from docs.derivative.ca's
 # "Write a GLSL TOP" article (sTD2DInputs, vUV and TDOutputSwizzle are TouchDesigner's own
 # built-ins, not something this bridge defines).
@@ -260,7 +295,15 @@ def _foreign_edit_route(pars):
 	return {"undo_label": "Test Foreign Edit"}
 
 
+def _set_exec_gate_route(pars):
+	_exec_gate().val = pars.get("on") == "1"
+	return {"on": bool(_exec_gate().eval())}
+
+
 def _ping(pars):
+	# So the toggle is visible in TouchDesigner once anything has talked to the bridge.
+	with contextlib.suppress(Exception):
+		_exec_gate()
 	return {
 		"api_version": API_VERSION,
 		"td_build": str(app.build),
@@ -1243,6 +1286,8 @@ def _audit(entry):
 	"""Append one JSON line to the audit log, readable by this user only. Raises OSError."""
 	record = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 	record.update(_clip(entry))
+	if "code" in entry:
+		record["code"] = entry["code"]  # never shortened: it is the record of what ran
 	line = (json.dumps(record, default=str) + "\n").encode("utf-8")
 	folder = os.path.dirname(AUDIT_LOG)
 	if folder:
@@ -2344,6 +2389,334 @@ def _apply_recipe(body, context):
 	return _apply_change(context, "%s in %s" % (recipe, box.path), dict(body), apply)
 
 
+def _exec_gate():
+	"""The toggle that allows /exec, created (off) on the bridge component if it is missing."""
+	box = parent()
+	par = getattr(box.par, EXEC_PAR, None)
+	if par is None:
+		box.appendCustomPage(EXEC_PAGE).appendToggle(EXEC_PAR, label="Allow td_exec_python")
+		par = getattr(box.par, EXEC_PAR)
+	return par
+
+
+class _TimeUp(BaseException):
+	"""Not an Exception, so an ordinary `except Exception` in the code does not swallow it."""
+
+
+@contextlib.contextmanager
+def _deadline(seconds):
+	end = time.monotonic() + seconds
+
+	def trace(frame, event, arg):
+		# Line events alone never come from a loop such as `while True: pass`, whose jump back
+		# stays on one line. Instruction events do (measured on 3.11).
+		frame.f_trace_opcodes = True
+		if time.monotonic() > end:
+			raise _TimeUp()
+		return trace
+
+	previous = sys.gettrace()
+	sys.settrace(trace)
+	try:
+		yield
+	finally:
+		sys.settrace(previous)
+
+
+class _Capped:
+	"""A text stream that keeps the first MAX_EXEC_OUTPUT characters written to it."""
+
+	def __init__(self):
+		self.parts, self.size, self.cut = [], 0, False
+
+	def write(self, text):
+		room = MAX_EXEC_OUTPUT - self.size
+		self.cut = self.cut or len(text) > room
+		if room > 0:
+			self.parts.append(text[:room])
+			self.size += min(len(text), room)
+		return len(text)
+
+	def flush(self):
+		return
+
+	def text(self):
+		return "".join(self.parts)
+
+
+def _exec_namespace():
+	"""What the code can name. Not this module's globals, which include the token."""
+	names = {}
+	try:
+		import td  # pyright: ignore[reportMissingImports]  # operator types such as noiseTOP
+
+		names.update((k, getattr(td, k)) for k in dir(td) if not k.startswith("_"))
+	except ImportError:
+		pass
+	names.update(op=op, app=app, project=project, ui=ui)
+	return names
+
+
+def _compile_exec(code):
+	"""(statements, final expression or None), so a trailing expression's value is returned."""
+	try:
+		tree = ast.parse(code, "<td_exec_python>", "exec")
+		last = None
+		if tree.body and isinstance(tree.body[-1], ast.Expr):
+			last = compile(ast.Expression(tree.body.pop().value), "<td_exec_python>", "eval")
+		return compile(tree, "<td_exec_python>", "exec"), last
+	except (SyntaxError, ValueError) as exc:
+		raise _Refused("the code does not compile: %s. Nothing was run." % exc)
+
+
+def _exec_failure(exc):
+	"""One line naming the exception and the line of the caller's code it came from."""
+	lines = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == "<td_exec_python>"]
+	where = " at line %d" % lines[-1] if lines else ""
+	return "%s: %s%s" % (type(exc).__name__, exc, where)
+
+
+def _exec(body, context):
+	_only_keys(body, "code", "timeout_s")
+	if not _exec_gate().eval():
+		raise _Refused(
+			"td_exec_python is turned off. To allow it, the user turns on 'Allow td_exec_python' "
+			"on the Security page of %s in TouchDesigner. It cannot be turned on from here."
+			% parent().path
+		)
+	code = _text(body, "code")
+	if len(code) > MAX_EXEC_CODE:
+		raise _Refused("code is over %d characters" % MAX_EXEC_CODE)
+	seconds = _integer(body, "timeout_s", DEFAULT_EXEC_SECONDS)
+	if not 1 <= seconds <= MAX_EXEC_SECONDS:
+		raise _Refused("timeout_s must be 1 to %d" % MAX_EXEC_SECONDS)
+	statements, last = _compile_exec(code)
+	_require_undo()
+	label = "%s%s: exec" % (UNDO_PREFIX, context["id"])
+	log = {"id": context["id"], "action": context["action"]}
+	_audit_or_refuse(dict(log, event="started", code=code, timeout_s=seconds))
+	output, value, failure = _Capped(), None, None
+	ui.undo.startBlock(label)
+	try:
+		ui.undo.addCallback(_undo_marker, label)
+		namespace = _exec_namespace()
+		with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output), _deadline(seconds):
+			exec(statements, namespace)  # noqa: S102 - the point of this route, behind its toggle
+			if last is not None:
+				found = eval(last, namespace)
+				value = None if found is None else repr(found)
+	except _TimeUp:
+		failure = "stopped after the %d second time limit" % seconds
+	except BaseException as exc:  # including SystemExit: nothing may escape the callback
+		failure = _exec_failure(exc)
+	finally:
+		with contextlib.suppress(Exception):
+			ui.undo.endBlock()
+	rolled_back = None
+	if failure is not None:
+		rolled_back = _roll_back(label)
+		failure = _without_token(failure)[:MAX_EXEC_VALUE]
+	stack = _stack("undoStack")
+	result = {
+		"ok": failure is None,
+		# Not "error": that key means the request was refused and nothing ran.
+		"failure": failure,
+		# Redacted before clipping, so no part of the token survives a cut.
+		"value": None if value is None else _clip_text_dat(_without_token(value), MAX_EXEC_VALUE),
+		"output": _without_token(output.text()),
+		"output_truncated": output.cut,
+		"rolled_back": rolled_back,
+		"undo_label": label if stack and stack[0] == label else None,
+	}
+	result["audit_warning"] = _audit_or_warn(
+		dict(log, event="ok" if failure is None else "failed", error=failure, rolled_back=rolled_back)
+	)
+	return result
+
+
+def _subscribers():
+	return list(parent().fetch(SUBSCRIBERS_KEY, [], search=False))
+
+
+def _set_subscribers(clients):
+	parent().store(SUBSCRIBERS_KEY, list(clients))
+
+
+def _project_problems(previous):
+	"""{(severity, path, message): True} for every error and warning outside the bridge, /ui and
+	/sys. A stream that cannot be read keeps its previous rows, so they are not reported cleared."""
+	found = {}
+	for child in _all_children(op("/")):
+		if _is_protected(child.path):
+			continue
+		for severity, method in (("error", "errors"), ("warning", "warnings")):
+			try:
+				text = getattr(child, method)(recurse=True)
+			except Exception:
+				found.update(
+					(k, True) for k in previous
+					if k[0] == severity and _is_under(k[1], (child.path,))
+				)
+				continue
+			for row in _parse_stream(text, child.path):
+				if not _is_protected(row["path"]):
+					message = _without_token(row["message"])[:MAX_EVENT_TEXT]
+					found[(severity, row["path"], message)] = True
+	return found
+
+
+def _stack_changes(before, after):
+	"""(added, removed) undo labels between two readings of the stack, both newest first."""
+	shrunk = len(before) - len(after)
+	if shrunk > 0 and before[shrunk:] == after:
+		return [], before[:shrunk]
+	for pushed in range(len(after)):
+		rest = after[pushed:]
+		if rest == before[: len(rest)]:  # the oldest entries may have been dropped
+			return after[:pushed], []
+	common = 0
+	while common < min(len(before), len(after)) and before[-1 - common] == after[-1 - common]:
+		common += 1
+	return after[: len(after) - common], before[: len(before) - common]
+
+
+def _collect_events(state):
+	"""What changed since `state` was taken, and the new state."""
+	stack = _stack("undoStack")
+	problems = _project_problems(state["problems"])
+	added, removed = _stack_changes(state["undo"], stack)
+	events = []
+	# Oldest first. This server's own changes are left out.
+	for kind, labels in (("undone", removed), ("edit", list(reversed(added)))):
+		events += [{"type": kind, "label": x} for x in labels if not x.startswith(UNDO_PREFIX)]
+	for key in problems:
+		if key not in state["problems"]:
+			events.append({"type": key[0], "path": key[1], "message": key[2]})
+	for key in state["problems"]:
+		if key not in problems:
+			events.append({"type": key[0] + "_cleared", "path": key[1], "message": key[2]})
+	return events, {"undo": stack, "problems": problems}
+
+
+def _schedule_tick(webServerDAT, chain):
+	run(
+		_TICK_SCRIPT,
+		webServerDAT.path,
+		chain,
+		delayMilliSeconds=EVENT_INTERVAL_MS,
+		delayRef=op.TDResources,  # pyright: ignore[reportFunctionMemberAccess]
+	)
+
+
+def _start_ticking(webServerDAT):
+	"""Start a new chain of checks. Any older chain ends at its next turn."""
+	chain = secrets.token_hex(4)
+	parent().store(TICK_KEY, chain)
+	_schedule_tick(webServerDAT, chain)
+
+
+def tick(webServerDAT, chain):
+	if chain != parent().fetch(TICK_KEY, None, search=False) or not _subscribers():
+		return
+	try:
+		poll_events(webServerDAT)
+	except Exception:
+		print("[td-mcp bridge] event check failed:\n" + traceback.format_exc())
+	_schedule_tick(webServerDAT, chain)
+
+
+def poll_events(webServerDAT):
+	"""Send subscribers what changed since the last check."""
+	clients = _subscribers()
+	if not clients:
+		return
+	connected = getattr(webServerDAT, "webSocketConnections", None)
+	if connected is not None:
+		live = [c for c in clients if c in connected]
+		if live != clients:
+			clients = live
+			_set_subscribers(clients)
+	state = parent().fetch(EVENT_STATE_KEY, None, search=False)
+	if state is None:
+		events, state = [], {"undo": _stack("undoStack"), "problems": _project_problems({})}
+	else:
+		events, state = _collect_events(state)
+	parent().store(EVENT_STATE_KEY, state)
+	if not events:
+		return
+	message = json.dumps(
+		{
+			"type": "events",
+			"events": events[:MAX_EVENTS_PER_MESSAGE],
+			"dropped": max(0, len(events) - MAX_EVENTS_PER_MESSAGE),
+		}
+	)
+	for client in clients:
+		try:
+			webServerDAT.webSocketSendText(client, message)
+		except Exception:
+			print("[td-mcp bridge] could not send events:\n" + traceback.format_exc())
+
+
+def _unsubscribe(client):
+	clients = [c for c in _subscribers() if c != client]
+	_set_subscribers(clients)
+	if not clients:
+		parent().unstore(EVENT_STATE_KEY)
+		parent().unstore(TICK_KEY)
+
+
+def _subscribe(webServerDAT, client, data):
+	try:
+		message = json.loads(data) if len(data) <= MAX_AUTH_MESSAGE else {}
+		supplied = message["token"] if message["type"] == "auth" else None
+	except (ValueError, KeyError, TypeError):
+		supplied = None
+	if (
+		TOKEN == _TOKEN_PLACEHOLDER
+		or not isinstance(supplied, str)
+		or not hmac.compare_digest(supplied.encode("utf-8"), TOKEN.encode("utf-8"))
+	):
+		webServerDAT.webSocketSendText(client, json.dumps({"type": "error", "error": "missing or wrong token"}))
+		webServerDAT.webSocketClose(client)
+		return
+	clients = _subscribers()
+	if not clients:
+		# A fresh baseline: what is already there is not news.
+		parent().store(
+			EVENT_STATE_KEY,
+			{"undo": _stack("undoStack"), "problems": _project_problems({})},
+		)
+	if client not in clients:
+		_set_subscribers(clients + [client])
+	# Restarted on every subscription, so a chain lost with a reloaded project comes back.
+	_start_ticking(webServerDAT)
+	webServerDAT.webSocketSendText(client, json.dumps({"type": "hello", "api_version": API_VERSION}))
+
+
+def onWebSocketOpen(webServerDAT, client, uri):
+	return
+
+
+def onWebSocketReceiveText(webServerDAT, client, data):
+	try:
+		if client not in _subscribers():
+			_subscribe(webServerDAT, client, data)
+	except Exception:
+		print("[td-mcp bridge] WebSocket message failed:\n" + traceback.format_exc())
+
+
+def onWebSocketClose(webServerDAT, client):
+	try:
+		_unsubscribe(client)
+	except Exception:
+		print("[td-mcp bridge] WebSocket close failed:\n" + traceback.format_exc())
+
+
+def onWebSocketReceivePing(webServerDAT, client, data):
+	webServerDAT.webSocketSendPong(client, data=data)
+
+
 def _run_change(route, body):
 	context = {"id": secrets.token_hex(4), "action": route.lstrip("/")}
 	try:
@@ -2401,6 +2774,7 @@ ROUTES = {
 if ENABLE_TEST_FIXTURES:
 	ROUTES["/ensure-demo"] = _ensure_demo_route
 	ROUTES["/foreign-edit"] = _foreign_edit_route
+	ROUTES["/set-exec-gate"] = _set_exec_gate_route
 CHANGE_ROUTES = {
 	"/create": _create,
 	"/connect": _connect,
@@ -2413,11 +2787,18 @@ CHANGE_ROUTES = {
 	"/timeline": _timeline,
 	"/instantiate-palette": _instantiate_palette,
 	"/apply-recipe": _apply_recipe,
+	"/exec": _exec,
 }
 
 
 def onServerStart(webServerDAT):
-	return
+	# Every server start begins with /exec off and nobody subscribed, even in a saved project.
+	with contextlib.suppress(Exception):
+		_exec_gate().val = False
+	with contextlib.suppress(Exception):
+		parent().unstore(SUBSCRIBERS_KEY)
+		parent().unstore(EVENT_STATE_KEY)
+		parent().unstore(TICK_KEY)
 
 
 def onServerStop(webServerDAT):

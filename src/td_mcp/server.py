@@ -1,4 +1,4 @@
-"""MCP server (stdio): perception, construction and knowledge tools."""
+"""MCP server (stdio): perception, construction, knowledge and gated scripting tools."""
 
 from __future__ import annotations
 
@@ -7,13 +7,17 @@ import math
 from typing import Literal, cast
 
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from fastmcp.utilities.types import Image
 from PIL import Image as PILImage
 
 from td_mcp import docs_index, schemas
 from td_mcp.client import BridgeClient, ContactCell
+from td_mcp.events import EventStream
 
 mcp = FastMCP("td-mcp")
+_events = EventStream()
+MAX_EVENT_WAIT_S = 30.0
 
 _READ_ONLY = {"readOnlyHint": True, "openWorldHint": False}
 # Adds to the project without removing or overwriting anything.
@@ -23,6 +27,7 @@ _ADDITIVE = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": F
 _DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False}
 # A parameter expression is Python that TouchDesigner runs, so it can reach outside the project.
 _SETS_EXPRESSIONS = {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}
+_RUNS_PYTHON = _SETS_EXPRESSIONS
 
 
 @mcp.tool(annotations=_READ_ONLY)
@@ -455,6 +460,43 @@ def td_redo(steps: int = 1) -> schemas.HistoryResult:
     steps: 1 to 20. A new change made after an undo discards what could be redone.
     """
     return cast(schemas.HistoryResult, BridgeClient().redo(steps))
+
+
+@mcp.tool(annotations=_READ_ONLY)
+def td_get_events(wait_s: float = 0) -> schemas.EventBatch:
+    """What has happened in TouchDesigner since the last call: the user's own edits and undos,
+    and errors and warnings appearing or clearing.
+
+    wait_s: 0 to 30. If nothing has happened yet, wait this long for something, for example
+    while the user tries a change by hand.
+    The first call subscribes and returns nothing earlier (`newly_subscribed` is true; the same
+    after a dropped connection, so anything in between was missed). An edit event carries only
+    TouchDesigner's undo label, such as "Move Nodes", not which operator; use the read tools to
+    see the result. Changes this server made, and /ui and /sys, are left out. The bridge checks
+    about once a second.
+    """
+    if not 0 <= wait_s <= MAX_EVENT_WAIT_S:
+        raise ToolError(f"wait_s must be 0 to {MAX_EVENT_WAIT_S:g}")
+    return cast(schemas.EventBatch, _events.read(wait_s))
+
+
+# Arbitrary code: it can change or delete anything this user can.
+@mcp.tool(annotations=_RUNS_PYTHON)
+def td_exec_python(code: str, timeout_s: int = 5) -> schemas.ExecResult:
+    """Run Python inside TouchDesigner. Off unless the user turns it on; prefer the other tools.
+
+    It is refused until the user turns on "Allow td_exec_python" on the Security page of the
+    bridge component. Do not try to turn it on yourself.
+    code: at most 20000 characters. `op`, `app`, `project`, `ui` and the operator types (such as
+    noiseTOP) are available; use absolute paths. Printed text comes back in `output`, and the
+    value of a final expression in `value`.
+    timeout_s: 1 to 30. It stops Python loops, but not one long call into TouchDesigner (or a
+    sleep), and TouchDesigner is frozen while the code runs.
+    If the code raises or times out, `ok` is false and the changes TouchDesigner recorded for
+    undo are rolled back (`rolled_back`). Files, processes, network traffic and other changes
+    with no undo entry stay. The code is written to the audit log before it runs.
+    """
+    return cast(schemas.ExecResult, BridgeClient().exec_python(code, timeout_s))
 
 
 def main() -> None:

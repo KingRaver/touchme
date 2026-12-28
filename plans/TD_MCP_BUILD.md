@@ -2,7 +2,7 @@
 
 Type: plan
 Status: open
-Last verified: 2026-12-28 at `e7f1047`
+Last verified: 2026-12-28 at `c51b302`
 
 This plan owns all progress for building the server. Other documents link here and do not restate status.
 
@@ -74,7 +74,8 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
 - [x] `td_list_children`, `td_get_operator`, `td_get_parameters`
   - Verified 2026-11-25 on the uncommitted working tree over `3df1a28`: all three implemented against new routes (`/children`, `/operator`, `/parameters`), unit-tested at both layers. Same caveat as above: not re-verified live against TouchDesigner in this session.
   - Note 2026-11-26: run live against TouchDesigner 2025.33230. The first run found that parameter `min`/`max` were reported when not enforced; fixed at `369aabd` and confirmed live. Evidence in `research/PHASE1_LIVE_RESULTS.md`.
-- [ ] Find why the bridge stops answering while TouchDesigner is in the background, then fix it or document the setting that prevents it, and correct the client's timeout message (found 2026-11-26, `research/PHASE1_LIVE_RESULTS.md`)
+- [x] Find why the bridge stops answering while TouchDesigner is in the background, then fix it or document the setting that prevents it, and correct the client's timeout message (found 2026-11-26, `research/PHASE1_LIVE_RESULTS.md`)
+  - **Note 2026-12-28:** closed by the operator with this note: "i think the bridge stopped working bc i clicked on something". The cause was not confirmed or reproduced, nothing was fixed, and the client's timeout message is unchanged. On 2025.33230, every ping in a watch from 19:00 to 19:02 was answered, with VS Code or Google Chrome in front.
 
 ### Phase 2: Construction
 
@@ -179,14 +180,25 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
     redesigned recipes measured from rendered images and sampled parameters. The whole
     integration suite passes against API 0.6.0 (92 tests). ruff and pyright clean, 475 unit
     tests pass. Evidence in `research/PHASE5_LIVE_RESULTS.md`, with what was still not tested.
-- [ ] Optional event streaming over WebSocket
+- [x] Optional event streaming over WebSocket
+  - Note 2026-12-28: the verified code is committed as `c51b302`.
   - Not built this session. `decisions/0002-stdio-server-http-bridge.md` keeps this as "an
     alternative kept in reserve, if server-push proves necessary" — nothing in Phases 0-5 has
     shown that need, so there is nothing to build against yet. Revisit if a real use case
     (for example, telling Claude about an error or a user edit without it polling) appears.
-- [ ] Gated `td_exec_python` (if approved)
+  - **Note 2026-12-28:** built at the operator's request as `td_get_events`
+    (`decisions/0005-events-over-websocket.md`), on the uncommitted working tree over `a1fe4d9`
+    (bridge API 0.7.0). ruff and pyright clean, 533 unit tests pass, and all 116 integration tests
+    passed in one live run on 2025.33230. Not checked against edits made by hand. Evidence in
+    `research/PHASE5_EXEC_EVENTS_RESULTS.md`.
+- [x] Gated `td_exec_python` (if approved)
+  - Note 2026-12-28: the verified code is committed as `c51b302`.
   - Still deferred per Q4: omitted by default. Revisit once the Phase 5 recipe work above has
     had a chance to surface a real gap; none has been found so far.
+  - **Note 2026-12-28:** approved by the operator and built, off by default
+    (`decisions/0004-gated-exec-python.md`), on the same uncommitted tree and live run as the item
+    above. The toggle was set through a test-only route, not clicked. Evidence in
+    `research/PHASE5_EXEC_EVENTS_RESULTS.md`.
 - [ ] Packaging: `uvx td-mcp`, install guide in `guides/`, versioned releases, Claude Code config snippet
   - Not built this session, to keep this phase's scope to the recipe library above. `td-mcp`
     publishing to PyPI needs an account/credentials decision this session cannot make; the
@@ -219,7 +231,7 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
 - **Q1.** Threading model of Web Server DAT callbacks. **Answered 2026-11-25:** `MainThread` on 2025.33230 (macOS). See `research/PHASE0_SPIKE_RESULTS.md`. Untested: behavior under concurrent or long-running requests.
 - **Q2.** TouchDesigner license tier. **Answered 2026-11-25:** non-commercial (operator), confirmed by a 1280x1280 resolution cap measured on the instance.
 - **Q3.** Which design domains to prioritize for recipes (generative visuals, audio-reactive, projection mapping, installations). **Answered 2026-11-26:** all four are required, built in this order (operator): generative visuals, audio-reactive, projection mapping, installations.
-- **Q4.** Should `td_exec_python` ship at all, or be omitted for safety? **Deferred 2026-11-26:** omitted by default (operator). While building the recipes, record here anything the typed tools cannot do. Add the tool, gated, only if real gaps appear across the four recipe domains; otherwise drop it.
+- **Q4.** Should `td_exec_python` ship at all, or be omitted for safety? **Deferred 2026-11-26:** omitted by default (operator). While building the recipes, record here anything the typed tools cannot do. Add the tool, gated, only if real gaps appear across the four recipe domains; otherwise drop it. **Answered 2026-12-28:** ship it, off by default (operator); see `decisions/0004-gated-exec-python.md`.
 - **Q5.** Approve or amend the tool list and phase order. **Answered 2026-11-26:** approved as written (operator). Revisit the options if the build turns up something unknown.
 
 ## Risks
