@@ -2,9 +2,9 @@
 
 Type: research
 Status: complete-with-open-items (see "Not tested")
-Last verified: 2026-12-28 at `54c7260`
+Last verified: 2026-12-28 at `9f2cf82`
 
-How `td_instantiate_palette` and `td_apply_recipe` behaved on a live **2025.33230** (macOS, arm64). The code was an uncommitted working tree over `54c7260`. The bridge was a `--test-fixtures` build opened with `open -a TouchDesigner <path to .tox>`. Probes were throwaway scripts kept outside this repository.
+How `td_instantiate_palette` and `td_apply_recipe` behaved on a live **2025.33230** (macOS, arm64). The code these results shaped is committed as `9f2cf82`; it was measured as an uncommitted working tree over `54c7260`. The bridge was a `--test-fixtures` build opened with `open -a TouchDesigner <path to .tox>`. Probes were throwaway scripts kept outside this repository.
 
 ## First run: what the unit tests had missed
 

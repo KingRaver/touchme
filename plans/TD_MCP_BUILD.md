@@ -2,7 +2,7 @@
 
 Type: plan
 Status: open
-Last verified: 2026-12-28 at `54c7260`
+Last verified: 2026-12-28 at `9f2cf82`
 
 This plan owns all progress for building the server. Other documents link here and do not restate status.
 
@@ -146,6 +146,7 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
 ### Phase 5: Recipes and polish
 
 - [x] Recipe library, `td_instantiate_palette`, `td_apply_recipe`
+  - Note 2026-12-28: the verified code is committed as `9f2cf82`.
   - Implemented 2026-11-26 on the uncommitted working tree over `54c7260` (bridge API 0.6.0):
     `td_instantiate_palette` loads a named component from TouchDesigner's own Palette folders
     (`app.paletteFolder`, `app.userPaletteFolder`) via `COMP.loadTox()`, with no caller-given
