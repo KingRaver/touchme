@@ -195,8 +195,22 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
 
 ### Phase 6: Evaluation
 
-- [ ] 10 question eval set (`evals/td_eval.xml`)
-- [ ] Visual regression suite: known networks, capture, compare to golden images
+- [x] 10 question eval set (`evals/td_eval.xml`)
+  - Verified 2026-12-28 on the uncommitted working tree over `a26e125`, TouchDesigner 2025.33230:
+    ten read-only questions, most about a network `evals/build_fixture.py` builds in `/td_eval`.
+    `tests/integration/test_eval.py` derives every answer through the real stdio server, using
+    only tools annotated read-only, and all ten match. ruff and pyright clean, 485 unit tests
+    pass, all 110 integration tests passed in one live run.
+  - Not measured: how often a model answers them. No model was run against the set.
+  - Found while building the fixture: no tool writes DAT contents, and `td_set_parameters`
+    refuses a Table DAT cell expression that uses `me.subRow`, so the fixture loads its tables
+    through a temporary file.
+- [x] Visual regression suite: known networks, capture, compare to golden images
+  - Verified 2026-12-28 on the uncommitted working tree over `a26e125`, TouchDesigner 2025.33230:
+    `tests/integration/test_visual_regression.py` compares six static networks with the images in
+    `tests/golden/`, each checked by eye when recorded. They matched on later renders, a disc moved
+    about 5 pixels is reported as a difference, and a wrong golden image fails with the measured
+    difference. The goldens are from one Apple silicon machine; other GPUs and builds are untested.
 
 ## Open questions
 

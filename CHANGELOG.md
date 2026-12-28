@@ -2,6 +2,19 @@
 
 Newest first. Progress and evidence for planned work live in [plans/TD_MCP_BUILD.md](plans/TD_MCP_BUILD.md); this file records what changed and why.
 
+## 2026-12-28: Phase 6, evaluation
+
+### Added
+- `evals/td_eval.xml`: ten read-only questions for a model that has only the td-mcp tools, and `evals/build_fixture.py`, which builds the network most of them ask about in `/td_eval`. `tests/integration/test_eval.py` derives every answer through the server.
+- A visual regression suite, `tests/integration/test_visual_regression.py`: six static networks captured and compared with the images in `tests/golden/`. `TD_MCP_UPDATE_GOLDEN=1` records them again.
+
+The server and the bridge are unchanged, so there is no need to rebuild the `.tox`.
+
+### Known gaps
+- No model has been run against the questions, so how often one answers them is not known.
+- The golden images come from one Apple silicon machine on build 2025.33230. Other GPUs and builds are untested.
+- No tool writes the contents of a table or text DAT, and `td_set_parameters` refuses a Table DAT cell expression that uses `me.subRow`.
+
 ## 2026-12-28: Phase 5, recipes
 
 ### Added
