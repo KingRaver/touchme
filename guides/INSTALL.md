@@ -93,6 +93,11 @@ Rebuild and reopen the `.tox` after any change to `bridge/src/callbacks.py` — 
 keeps running whatever was last loaded. The bridge binds to `127.0.0.1` only and checks a
 bearer token plus the request's Host and Origin on every call (`decisions/0003-bridge-auth-bearer-over-loopback.md`).
 
+`td_exec_python` is refused until you turn on **Allow td_exec_python** on the Security page of the
+`td_mcp_bridge` component. It runs any Python Claude sends, with your user's rights, so turn it on
+only when you want that. It goes back to off when the project is reopened. `td_get_events` needs no
+setting.
+
 Delete the previous `td_mcp_bridge` component before loading a rebuilt one: both use the same
 port. Do not save a project inside `bridge/build/`, because a rebuild replaces that folder.
 

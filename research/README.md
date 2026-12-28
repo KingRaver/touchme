@@ -12,3 +12,4 @@ Verified facts and reference notes: what we looked at and what we might use.
 | Phase 3 knowledge results | [PHASE3_KNOWLEDGE_RESULTS.md](PHASE3_KNOWLEDGE_RESULTS.md) | complete-with-open-items |
 | Phase 4 live results | [PHASE4_LIVE_RESULTS.md](PHASE4_LIVE_RESULTS.md) | complete-with-open-items |
 | Phase 5 live results | [PHASE5_LIVE_RESULTS.md](PHASE5_LIVE_RESULTS.md) | complete-with-open-items |
+| Phase 5 results: exec and events | [PHASE5_EXEC_EVENTS_RESULTS.md](PHASE5_EXEC_EVENTS_RESULTS.md) | complete-with-open-items |

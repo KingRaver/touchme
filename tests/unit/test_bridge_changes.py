@@ -121,6 +121,13 @@ class Pars(dict):
     def __getitem__(self, name):
         return self.get(name)
 
+    def __getattr__(self, name):
+        """TouchDesigner reaches a parameter as `op.par.name`."""
+        try:
+            return dict.__getitem__(self, name)
+        except KeyError:
+            raise AttributeError(name) from None
+
 
 class Connector:
     def __init__(self, owner, index, is_input):
@@ -164,6 +171,7 @@ class FakeOp:
         self.par = Pars()
         self.storage: dict = {}
         self.destroy_works = True
+        self.error_text = self.warning_text = ""
 
     def add(self, name, value, kind="float", **extra):
         self.par[name] = FakePar(self, name, value, kind, **extra)
@@ -233,6 +241,21 @@ class FakeOp:
     def store(self, key, value):
         self.storage[key] = value
 
+    def unstore(self, key):
+        self.storage.pop(key, None)
+
+    def appendCustomPage(self, name):
+        def toggle(par_name, label=None):
+            self.add(par_name, False, "toggle")
+
+        return SimpleNamespace(appendToggle=toggle)
+
+    def errors(self, recurse=False):
+        return self.error_text
+
+    def warnings(self, recurse=False):
+        return self.warning_text
+
 
 class World:
     def __init__(self):
@@ -284,22 +307,33 @@ class Bridge:
         self.world = World()
         self.undo = FakeUndo(self.world)
         self.audit_path = audit_path
+        self.scheduled: list = []  # (args, keyword args) of every delayed run()
         source = SOURCE.replace("__TOKEN__", TOKEN).replace("__TEST_FIXTURES__", "0")
         self.source = source.replace('"__AUDIT_LOG__"', json.dumps(str(audit_path)))
 
-    def request(self, route, body=None, *, method="POST", headers=None, raw=None, auth=True):
-        # TouchDesigner re-executes the module on every request, so do the same.
+    def module(self):
+        """The bridge module freshly executed, as TouchDesigner does for every callback."""
         types = [type(name, (), {}) for name in
                  ("constantTOP", "noiseTOP", "levelTOP", "glslTOP", "noiseCHOP", "brokenTOP")]
+        def find(path):
+            return self.world.ops.get(path)
+
+        find.TDResources = "independent clock"  # pyright: ignore[reportFunctionMemberAccess]
         ns = {
-            "op": lambda path: self.world.ops.get(path),
+            "op": find,
+            "run": lambda *args, **options: self.scheduled.append((args, options)),
             "parent": lambda: self.world.ops[BRIDGE],
             "app": SimpleNamespace(build="1", version="2"),
             "families": {"TOP": types},
             "ui": SimpleNamespace(undo=self.undo),
             "ParMode": ParMode,
         }
+        ns["project"] = SimpleNamespace(name="demo")
         exec(compile(self.source, "callbacks.py", "exec"), ns)  # noqa: S102
+        return ns
+
+    def request(self, route, body=None, *, method="POST", headers=None, raw=None, auth=True):
+        ns = self.module()
         sent = {
             "uri": route,
             "pars": {},

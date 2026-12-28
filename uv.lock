@@ -1428,6 +1428,7 @@ dependencies = [
     { name = "httpx" },
     { name = "pillow" },
     { name = "typing-extensions" },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -1443,6 +1444,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "typing-extensions", specifier = ">=4.12,<5" },
+    { name = "websockets", specifier = ">=15" },
 ]
 
 [package.metadata.requires-dev]

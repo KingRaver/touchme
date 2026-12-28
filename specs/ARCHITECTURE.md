@@ -27,7 +27,7 @@ Claude (Code / Desktop)
    │  MCP over stdio
    ▼
 td-mcp server (Python, FastMCP, uv)      <- separate process
-   │  HTTP/JSON (localhost, token auth)
+   │  HTTP/JSON, and WebSocket for events (localhost, token auth)
    ▼
 TD bridge component (.tox)               <- inside TouchDesigner
    Web Server DAT + callbacks module (embedded Python 3.11)
@@ -44,13 +44,14 @@ TouchDesigner's API is not thread-safe, so every `op()` / `par` access must run 
 
 **Verified** on TouchDesigner 2025.33230 (macOS, 2026-11-25): Web Server DAT callbacks run on the main thread, so handlers may touch operators directly. See `research/PHASE0_SPIKE_RESULTS.md`. Not verified: behavior under concurrent or long-running requests, other builds or platforms. If a build ever runs callbacks elsewhere, handlers must enqueue work and an Execute DAT frame callback must drain the queue.
 
-Long operations must not freeze TouchDesigner. The bridge enforces a per-request time budget and returns partial results with a clear message.
+Long operations must not freeze TouchDesigner. The bridge bounds what each request can do (depth, size and count limits) and returns partial results with a clear message. `td_exec_python` has a time limit that cannot interrupt a single long call.
 
 ## Security
 
 - Bind to `127.0.0.1` only.
 - A random per-session bearer token is generated in the bridge and passed to the server via an env var or a `0600` token file.
-- `td_exec_python` is off by default, enabled by a custom parameter on the bridge COMP, and annotated destructive and open-world.
+- `td_exec_python` is off by default, enabled by a custom parameter on the bridge COMP, and annotated destructive and open-world. The parameter is reset to off whenever the web server starts (`decisions/0004-gated-exec-python.md`).
+- The WebSocket gets no headers from TouchDesigner, so there the token in the first message is the only check; nothing is sent to a client before it (`decisions/0005-events-over-websocket.md`).
 - Every mutating call runs in an undo block and is written to an audit log
   (`~/.td-mcp/audit.jsonl`, mode `0600`, set with `build_spike.py --audit-log`). It grows without
   limit; rotation is not built.
