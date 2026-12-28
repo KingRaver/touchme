@@ -1,7 +1,7 @@
 # TouchDesigner MCP Server: Build Plan
 
 Type: plan
-Status: open
+Status: complete-with-open-items (packaging postponed)
 Last verified: 2026-12-28 at `c51b302`
 
 This plan owns all progress for building the server. Other documents link here and do not restate status.
@@ -208,6 +208,9 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
     publishing to PyPI needs an account/credentials decision this session cannot make; the
     `pyproject.toml` entry point (`td-mcp = "td_mcp.server:main"`) and `guides/INSTALL.md`'s
     pinned-install guidance already in place from Phase 1 are what packaging will build on.
+  - **Note 2026-12-28:** postponed by the operator, who has no PyPI account yet. To settle when
+    it is picked up: the wheel holds only `src/td_mcp`, so a `uvx` install would not include the
+    bridge, and the repo has no `LICENSE` file.
 
 ### Phase 6: Evaluation
 

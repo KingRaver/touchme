@@ -2,6 +2,13 @@
 
 Newest first. Progress and evidence for planned work live in [plans/TD_MCP_BUILD.md](plans/TD_MCP_BUILD.md); this file records what changed and why.
 
+## 2026-12-28: Packaging postponed
+
+### Changed
+- Packaging (`uvx td-mcp`, versioned releases) is postponed because there is no PyPI account yet. The note in [plans/TD_MCP_BUILD.md](plans/TD_MCP_BUILD.md) records what to settle when it is picked up.
+
+Documentation only.
+
 ## 2026-12-28: Phase 5, exec and events
 
 ### Added
