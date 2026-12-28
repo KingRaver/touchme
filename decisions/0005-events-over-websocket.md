@@ -2,7 +2,7 @@
 
 Type: decision
 Status: complete
-Last verified: 2026-12-28 at `a1fe4d9`
+Last verified: 2026-12-28 at `c51b302`
 
 Built at the operator's request on 2026-12-28. It takes up the alternative `decisions/0002-stdio-server-http-bridge.md` kept in reserve. Requests still go over HTTP as that record says.
 

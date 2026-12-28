@@ -2,7 +2,7 @@
 
 Type: decision
 Status: complete
-Last verified: 2026-12-28 at `a1fe4d9`
+Last verified: 2026-12-28 at `c51b302`
 
 Approved by the operator on 2026-12-28. Answers Q4 of `plans/TD_MCP_BUILD.md`.
 

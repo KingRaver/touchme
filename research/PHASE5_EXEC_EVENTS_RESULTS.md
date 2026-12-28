@@ -2,9 +2,9 @@
 
 Type: research
 Status: complete-with-open-items (see "Not tested")
-Last verified: 2026-12-28 at `a1fe4d9`
+Last verified: 2026-12-28 at `c51b302`
 
-`td_exec_python` and `td_get_events` against TouchDesigner **2025.33230** (macOS, arm64, non-commercial license), on the uncommitted working tree over `a1fe4d9` (bridge API 0.7.0). All live runs used a `--test-fixtures` bridge on port 9992 in a second TouchDesigner instance, so the operator's own session was not touched.
+`td_exec_python` and `td_get_events` against TouchDesigner **2025.33230** (macOS, arm64, non-commercial license), on the uncommitted working tree over `a1fe4d9` (bridge API 0.7.0). All live runs used a `--test-fixtures` bridge on port 9992 in a second TouchDesigner instance, so the operator's own session was not touched. The verified code is committed as `c51b302`.
 
 ## Found while building
 

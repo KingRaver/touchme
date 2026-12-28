@@ -2,7 +2,7 @@
 
 Type: plan
 Status: open
-Last verified: 2026-12-28 at `a1fe4d9`
+Last verified: 2026-12-28 at `c51b302`
 
 This plan owns all progress for building the server. Other documents link here and do not restate status.
 
@@ -181,6 +181,7 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
     integration suite passes against API 0.6.0 (92 tests). ruff and pyright clean, 475 unit
     tests pass. Evidence in `research/PHASE5_LIVE_RESULTS.md`, with what was still not tested.
 - [x] Optional event streaming over WebSocket
+  - Note 2026-12-28: the verified code is committed as `c51b302`.
   - Not built this session. `decisions/0002-stdio-server-http-bridge.md` keeps this as "an
     alternative kept in reserve, if server-push proves necessary" — nothing in Phases 0-5 has
     shown that need, so there is nothing to build against yet. Revisit if a real use case
@@ -191,6 +192,7 @@ A local MCP server that lets Claude perceive, act on, and iterate within a live 
     passed in one live run on 2025.33230. Not checked against edits made by hand. Evidence in
     `research/PHASE5_EXEC_EVENTS_RESULTS.md`.
 - [x] Gated `td_exec_python` (if approved)
+  - Note 2026-12-28: the verified code is committed as `c51b302`.
   - Still deferred per Q4: omitted by default. Revisit once the Phase 5 recipe work above has
     had a chance to surface a real gap; none has been found so far.
   - **Note 2026-12-28:** approved by the operator and built, off by default
